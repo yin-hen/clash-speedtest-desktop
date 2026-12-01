@@ -1,20 +1,25 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/faceair/clash-speedtest/gist"
-	"github.com/faceair/clash-speedtest/ip"
-	"github.com/faceair/clash-speedtest/output"
-	"github.com/faceair/clash-speedtest/speedtester"
-	"github.com/faceair/clash-speedtest/tui"
+	"github.com/yin-hen/clash-speedtest-desktop/gist"
+	"github.com/yin-hen/clash-speedtest-desktop/ip"
+	"github.com/yin-hen/clash-speedtest-desktop/output"
+	"github.com/yin-hen/clash-speedtest-desktop/server"
+	"github.com/yin-hen/clash-speedtest-desktop/speedtester"
+	"github.com/yin-hen/clash-speedtest-desktop/tui"
 	mihomolog "github.com/metacubex/mihomo/log"
 	"gopkg.in/yaml.v2"
 )
@@ -34,6 +39,7 @@ var (
 	downloadSize      = flag.Int("download-size", 50*1024*1024, "download size for testing proxies")
 	uploadSize        = flag.Int("upload-size", 20*1024*1024, "upload size for testing proxies (full mode only)")
 	timeout           = flag.Duration("timeout", time.Second*5, "timeout for testing proxies")
+	uploadTimeout     = flag.Duration("upload-timeout", time.Second*15, "timeout for upload speed test (full mode only)")
 	concurrent        = flag.Int("concurrent", 4, "download concurrent size")
 	outputPath        = flag.String("output", "", "output config file path")
 	gistToken         = flag.String("gist-token", "", "github gist token for updating output")
@@ -52,6 +58,9 @@ var (
 	fastMode          = flag.Bool("fast", false, "fast mode (alias for --speed-mode fast)")
 	versionFlag       = flag.Bool("v", false, "show version information")
 	userAgent         = flag.String("ua", "", "User-Agent for fetching config from http(s) URL (default: mihomo kernel UA, e.g. mihomo/1.10.0)")
+	serveMode         = flag.Bool("serve", false, "run local HTTP/SSE API server for desktop GUI")
+	listenAddr        = flag.String("listen", "127.0.0.1:0", "listen address for HTTP/SSE API server")
+	watchStdin        = flag.Bool("watch-stdin", false, "exit server when stdin closes (used by desktop parent process)")
 )
 
 func main() {
@@ -62,6 +71,29 @@ func main() {
 	if *versionFlag {
 		fmt.Printf("clash-speedtest version %s (commit %s)\n", version, commit)
 		os.Exit(0)
+	}
+
+	if *serveMode {
+		sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		ctx, cancel := context.WithCancel(sigCtx)
+		defer cancel()
+
+		if *watchStdin {
+			go func() {
+				_, _ = io.Copy(io.Discard, os.Stdin)
+				cancel()
+			}()
+		}
+
+		err := server.ListenAndServe(ctx, *listenAddr, version, func(addr string) {
+			fmt.Printf("READY http://%s\n", addr)
+			_ = os.Stdout.Sync()
+		})
+		if err != nil {
+			log.Fatalf("server failed: %s", err)
+		}
+		return
 	}
 
 	if *configPathsConfig == "" {
@@ -85,6 +117,7 @@ func main() {
 		DownloadSize:     *downloadSize,
 		UploadSize:       *uploadSize,
 		Timeout:          *timeout,
+		UploadTimeout:    *uploadTimeout,
 		Concurrent:       *concurrent,
 		MaxPacketLoss:    *maxPacketLoss,
 		MaxLatency:       *maxLatency,
@@ -128,10 +161,15 @@ func main() {
 		resultChannel := make(chan *speedtester.Result, len(allProxies))
 		resultsDone := make(chan struct{})
 		saveResult := make(chan error, 1)
+		tuiCtx, tuiCancel := context.WithCancel(context.Background())
+		defer tuiCancel()
 
 		// Start testing in goroutine to send results to channel
 		go func() {
-			speedTester.TestProxiesUntil(allProxies, func(result *speedtester.Result) bool {
+			speedTester.TestProxiesWithContext(tuiCtx, allProxies, func(result *speedtester.Result) bool {
+				if tuiCtx.Err() != nil {
+					return false
+				}
 				if collectResults {
 					results = append(results, result)
 				}
@@ -143,7 +181,7 @@ func main() {
 		}()
 
 		if collectResults {
-			// Save results once all tests finish, without blocking the TUI loop.
+			// Save results once tests finish or are cancelled on TUI exit.
 			go func() {
 				<-resultsDone
 				results = output.SortResults(results, effectiveMode)
@@ -158,13 +196,18 @@ func main() {
 			tea.WithMouseAllMotion(),
 		)
 		if _, err := p.Run(); err != nil {
+			tuiCancel()
+			<-resultsDone
 			log.Fatalf("TUI failed: %s", err)
 		}
+		tuiCancel()
+		<-resultsDone
 
 		if !collectResults {
 			return
 		}
 
+		fmt.Println("正在解析归属地并保存配置...")
 		err = <-saveResult
 		if err != nil {
 			log.Fatalf("save config file failed: %s", err)
@@ -197,32 +240,57 @@ func main() {
 }
 
 func saveConfig(results []*speedtester.Result, filter resultFilter) error {
-	proxies := make([]map[string]any, 0)
-	nameCount := make(map[string]int) // Track name usage to avoid duplicates
-
+	filtered := make([]*speedtester.Result, 0, len(results))
+	servers := make([]string, 0, len(results))
 	for _, result := range results {
 		if !filter.Match(result) {
 			continue
 		}
-
-		proxyConfig := result.ProxyConfig
-		if proxyConfig["name"] == nil || proxyConfig["server"] == nil {
+		if result.ProxyConfig["name"] == nil || result.ProxyConfig["server"] == nil {
 			continue
 		}
+		filtered = append(filtered, result)
 		if *renameNodes {
-			location, err := ip.GetIPLocation(proxyConfig["server"].(string))
-			if err != nil || location.CountryCode == "" {
-				proxies = append(proxies, proxyConfig)
-				continue
+			if s := extractServerString(result.ProxyConfig["server"]); s != "" {
+				servers = append(servers, s)
 			}
-			name, err := ip.GenerateNodeNameFromTemplate(*renameTemplate, location.CountryCode, result.Latency, result.DownloadSpeed, result.UploadSpeed, nameCount)
-			if err != nil {
-				log.Printf("rename template parse error: %s, use default name", err)
-				name = ip.GenerateNodeName(location.CountryCode, result.Latency, result.DownloadSpeed, result.UploadSpeed, nameCount)
-			}
-			proxyConfig["name"] = name
 		}
+	}
+
+	if *renameNodes && len(servers) > 0 {
+		_ = ip.PrefetchIPLocations(servers)
+	}
+
+	proxies := make([]map[string]any, 0, len(filtered))
+	nameCount := make(map[string]int) // Track per-country counter
+	usedNames := make(map[string]int) // Guarantee unique exported node names
+	renameFailures := 0
+
+	for _, result := range filtered {
+		proxyConfig := make(map[string]any, len(result.ProxyConfig))
+		for k, v := range result.ProxyConfig {
+			proxyConfig[k] = v
+		}
+		finalName := fmt.Sprint(proxyConfig["name"])
+		if *renameNodes {
+			serverStr := extractServerString(proxyConfig["server"])
+			location, err := ip.GetIPLocation(serverStr)
+			if err != nil || location.CountryCode == "" {
+				renameFailures++
+			} else {
+				name, err := ip.GenerateNodeNameFromTemplate(*renameTemplate, location.CountryCode, result.Latency, result.DownloadSpeed, result.UploadSpeed, nameCount)
+				if err != nil {
+					log.Printf("rename template parse error: %s, use default name", err)
+					name = ip.GenerateNodeName(location.CountryCode, result.Latency, result.DownloadSpeed, result.UploadSpeed, nameCount)
+				}
+				finalName = name
+			}
+		}
+		proxyConfig["name"] = ip.UniqueNodeName(finalName, usedNames)
 		proxies = append(proxies, proxyConfig)
+	}
+	if renameFailures > 0 {
+		log.Printf("warning: %d node(s) kept original name due to geolocation lookup failure", renameFailures)
 	}
 
 	config := &speedtester.RawConfig{
@@ -257,4 +325,14 @@ func saveConfig(results []*speedtester.Result, filter resultFilter) error {
 	}
 
 	return nil
+}
+
+func extractServerString(v any) string {
+	if s, ok := v.(string); ok {
+		return strings.TrimSpace(s)
+	}
+	if v == nil {
+		return ""
+	}
+	return strings.TrimSpace(fmt.Sprint(v))
 }
