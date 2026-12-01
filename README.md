@@ -2,6 +2,8 @@
 
 基于 [faceair/clash-speedtest](https://github.com/faceair/clash-speedtest) 增强开发的 **Clash / Mihomo 桌面测速台与命令行工具**。内置 Mihomo 核心直接通过各个节点建立连接，**无需开启系统代理或 TUN 模式**，支持基准延迟、多目标站点 / AI 解锁检测、下载与上传测速、局部复测以及 Clash 配置导出。
 
+![Clash Speedtest Desktop 界面预览](docs/preview.png)
+
 ## 核心特性
 
 ### 1. 桌面测速台（Electron GUI）
@@ -22,15 +24,20 @@
   - 渲染进程启用 `sandbox: true` 与 `contextIsolation: true`，后端仅绑定 `127.0.0.1` 随机端口并校验随机 Bearer Token。
   - 订阅链接与最近配置经 Electron `safeStorage`（系统 DPAPI / Keychain）加密保存；历史对比记录剥离节点密码与密钥字段。
 
+### 2. 命令行与自动化（CLI）
+- **多平台单文件执行**：无额外 Clash/Mihomo 外部进程依赖，Releases 提供 Windows / macOS / Linux（x86_64、ARM64 等）预编译可执行文件。
+- **灵活筛选与提前结束**：支持正则匹配（`-f`）、关键词屏蔽（`-b`），以及达到指定达标节点数后自动停止测试（`-early-stop`）。
+- **智能重命名与模板**：支持按 IP 归属地与测速结果自动重命名节点，并可通过 `-rename-template` 自定义 Go 模板输出格式。
+- **结果导出与 CI 上传**：支持按延迟、丢包率与上下行速率过滤后输出 Clash YAML，或自动推送结果至 GitHub Gist / GitHub 仓库文件。
+
 ---
 
 ## 快速开始
 
-### 方式 A：Windows 免安装便携版（推荐普通用户）
-1. 从 Releases 下载 `Clash-Speedtest-Desktop-win-x64-portable.zip` 并解压到任意文件夹。
-2. 双击运行 **`Clash-Speedtest-Desktop.exe`**（无需安装 Go 或 Node.js）。
-3. 便携版包含根目录 `PORTABLE` 标记文件，所有设置与加密缓存均保存在同目录 `data\` 下，删除目录即可彻底卸载。
-4. 如需使用命令行内核，可直接调用压缩包内的 `resources\clash-speedtest.exe`。
+### 方式 A：直接下载可执行版本（推荐普通用户）
+1. **桌面免安装便携版（Windows x64）**：从 Releases 下载 `Clash-Speedtest-Desktop-win-x64-portable.zip` 并解压到任意文件夹，双击 **`Clash-Speedtest-Desktop.exe`** 即可运行（无需安装 Go 或 Node.js）。
+2. **数据便携隔离**：便携版包含根目录 `PORTABLE` 标记文件，所有设置与加密缓存均保存在同目录 `data\` 下，删除目录即可彻底卸载。
+3. **命令行版内核**：压缩包内自带 `resources\clash-speedtest.exe`；macOS / Linux / ARM64 用户也可直接在 Releases 下载对应平台的命令行压缩包。
 
 ### 方式 B：从源码运行桌面端（Windows / macOS / Linux）
 
