@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src http://127.0.0.1:*; style-src 'self'; script-src 'self';" />
+  <title>Clash Speedtest Desktop</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-panel">
+      <div class="brand-row">
+        <div class="brand-title">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <h1>Clash Speedtest 桌面测速台</h1>
+          <span id="versionPill" class="version-pill">正在连接后端...</span>
+        </div>
+        <div class="header-actions">
+          <button id="historyBtn" type="button" class="btn btn-sm">历史记录</button>
+          <button id="toggleAdvancedBtn" type="button" class="btn btn-sm">高级参数</button>
+          <button id="previewBtn" type="button" class="btn btn-sm">预览节点</button>
+          <button id="exportBtn" type="button" class="btn btn-sm" disabled>导出结果</button>
+          <button id="retestBtn" type="button" class="btn btn-sm hidden" disabled>复测选中</button>
+          <button id="startBtn" type="button" class="btn btn-primary">开始测速</button>
+          <button id="stopBtn" type="button" class="btn btn-danger hidden" disabled>停止测速</button>
+        </div>
+      </div>
+
+      <div class="config-row">
+        <input
+          id="configInput"
+          type="text"
+          class="input input-mono"
+          aria-label="订阅链接、本地 YAML 文件路径或粘贴节点内容"
+          placeholder="输入订阅链接、本地文件路径、拖拽 YAML 到此，或点击右侧选单"
+        />
+        <div class="config-menu-wrap">
+          <button id="pickRecentBtn" type="button" class="btn">本机/最近 ▾</button>
+          <div id="profilesDropdown" class="config-dropdown hidden" role="menu"></div>
+        </div>
+        <button id="pickFileBtn" type="button" class="btn">选择文件</button>
+        <select id="uaSelect" class="select" aria-label="订阅请求 User-Agent">
+          <option value="">UA: 默认 (mihomo)</option>
+          <option value="ClashforWindows/0.20.39">UA: Clash for Windows</option>
+          <option value="clash-verge/v1.7.7">UA: Clash Verge</option>
+          <option value="ClashMeta">UA: ClashMeta</option>
+          <option value="custom">UA: 自定义</option>
+        </select>
+        <input
+          id="customUaInput"
+          type="text"
+          class="input input-mono hidden"
+          aria-label="自定义 User-Agent"
+          placeholder="输入自定义 User-Agent"
+        />
+        <select id="modeSelect" class="select" aria-label="测速模式">
+          <option value="fast">模式: 仅延迟与站点 (fast)</option>
+          <option value="download">模式: 下载测速 (download)</option>
+          <option value="full">模式: 完整测速 (full)</option>
+        </select>
+      </div>
+
+      <div class="sites-row">
+        <span class="row-label">检测网站:</span>
+        <div id="siteChipsContainer" class="sites-row"></div>
+        <button id="openAddSiteBtn" type="button" class="btn btn-sm">+ 添加网站</button>
+        <span class="direct-test-hint" title="本工具由内核直连节点服务器测速，不经过系统代理/TUN，因此 Clash Verge 本机实时监控通常不计入本次流量">直连节点测速（不经过系统代理/TUN）</span>
+      </div>
+
+      <div id="fullModeHint" class="mode-hint hidden">
+        完整测速 (full) 下：延迟与下载继续使用 Google 直链，仅上传使用 <code>https://speed.cloudflare.com/__up</code>；部分代理节点 IP 可能会被 Cloudflare 返回 403 拦截（不影响下载与站点检测）。
+      </div>
+
+      <div id="advancedPanel" class="advanced-panel hidden">
+        <div class="field-group">
+          <label for="nodeConcurrentInput">节点并发数 (1-24)</label>
+          <input id="nodeConcurrentInput" type="number" min="1" max="24" value="6" class="input input-mono" />
+        </div>
+        <div class="field-group">
+          <label for="latencyTimeoutInput">基准延迟超时 (秒)</label>
+          <input id="latencyTimeoutInput" type="number" min="0.5" max="30" step="0.5" value="2" class="input input-mono" />
+        </div>
+        <div class="field-group">
+          <label for="timeoutInput">下载与站点超时 (秒)</label>
+          <input id="timeoutInput" type="number" min="1" max="60" step="0.5" value="5" class="input input-mono" />
+        </div>
+        <div class="field-group">
+          <label for="uploadTimeoutInput">上传测速超时 (秒)</label>
+          <input id="uploadTimeoutInput" type="number" min="1" max="120" step="1" value="15" class="input input-mono" />
+        </div>
+        <div class="field-group field-span-2">
+          <label for="serverUrlInput">基准延迟与下载测速 URL</label>
+          <div class="input-with-presets">
+            <input id="serverUrlInput" type="text" class="input input-mono" />
+            <button id="presetGoogleBtn" type="button" class="btn btn-sm">恢复 Google 默认</button>
+          </div>
+        </div>
+        <div class="field-group field-span-2">
+          <label for="uploadUrlInput">上传测速 URL (仅 full 模式)</label>
+          <div class="input-with-presets">
+            <input id="uploadUrlInput" type="text" class="input input-mono" />
+            <button id="presetCloudflareBtn" type="button" class="btn btn-sm">恢复 Cloudflare 默认</button>
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="downloadSizeInput">下载测试大小 (MB)</label>
+          <input id="downloadSizeInput" type="number" min="1" max="500" value="20" class="input input-mono" />
+        </div>
+        <div class="field-group">
+          <label for="uploadSizeInput">上传测试大小 (MB)</label>
+          <input id="uploadSizeInput" type="number" min="1" max="200" value="10" class="input input-mono" />
+        </div>
+        <div class="field-group">
+          <label for="filterRegexInput">节点名称正则过滤 (-f)</label>
+          <input id="filterRegexInput" type="text" value=".+" class="input input-mono" />
+        </div>
+        <div class="field-group">
+          <div class="field-label-row">
+            <label for="blockKeywordsInput">排除关键词 (-b，用 | 分隔)</label>
+            <button id="presetBlockKeywordsBtn" type="button" class="link-pill-btn">填入常见提示词</button>
+          </div>
+          <input id="blockKeywordsInput" type="text" placeholder="例如: 剩余|到期|官网" class="input input-mono" />
+        </div>
+      </div>
+    </header>
+
+    <section class="status-bar" aria-live="polite">
+      <div class="progress-group">
+        <div class="progress-track">
+          <div id="progressFill" class="progress-fill"></div>
+        </div>
+        <span id="progressText" class="progress-text">就绪</span>
+      </div>
+      <div id="statsPills" class="stats-pills">
+        <button id="statTotalPill" type="button" class="stat-item stat-clickable" title="显示全部节点">已测: <strong id="statTotal">0</strong></button>
+        <button id="statReachablePill" type="button" class="stat-item stat-clickable" title="快捷筛选基准可达节点">基准可达: <strong id="statReachable">0</strong></button>
+        <button id="statAiPill" type="button" class="stat-item stat-clickable" title="快捷筛选 AI 全解锁节点">AI 全解锁: <strong id="statAiUnlocked">0</strong></button>
+        <span class="stat-item">平均延迟: <strong id="statAvgLatency">—</strong></span>
+        <span class="stat-item">最快下载: <strong id="statMaxDownload">—</strong></span>
+      </div>
+    </section>
+
+    <section class="filter-bar">
+      <div id="quickFilterChips" class="filter-chips"></div>
+      <div class="header-actions">
+        <div id="selectionNotice" class="selection-notice hidden">
+          <span id="selectionNoticeText"></span>
+          <button id="clearSelectionBtn" type="button" class="link-pill-btn">清除勾选</button>
+        </div>
+        <input
+          id="searchInput"
+          type="search"
+          class="input"
+          aria-label="按节点名称、类型或地址筛选"
+          placeholder="搜索节点名 / 协议 / 地址..."
+        />
+      </div>
+    </section>
+
+    <div id="bannerBox" class="banner hidden" role="alert">
+      <span id="bannerText"></span>
+      <div class="banner-actions">
+        <button id="bannerActionBtn" type="button" class="btn btn-sm hidden"></button>
+        <button id="bannerCloseBtn" type="button" class="btn btn-sm">关闭</button>
+      </div>
+    </div>
+
+    <main class="table-container">
+      <table class="node-table" aria-label="节点测速结果列表">
+        <thead id="tableHead"></thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+      <div id="emptyState" class="empty-state">
+        <h2>输入订阅链接、拖拽配置文件或点击“本机/最近”选择配置</h2>
+        <p>默认检测 Google、ChatGPT、Gemini、Claude、GitHub 延迟与可用状态；支持快捷键 <code>Ctrl+Enter</code> 开始测速，点击任意行展开详情。</p>
+      </div>
+    </main>
+  </div>
+
+  <!-- Add Custom Site Modal -->
+  <div id="addSiteModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="addSiteTitle">
+    <div class="modal-card">
+      <h3 id="addSiteTitle">添加自定义检测网站</h3>
+      <div class="field-group">
+        <label for="siteNameInput">显示名称</label>
+        <input id="siteNameInput" type="text" class="input" placeholder="例如: YouTube / Perplexity" />
+      </div>
+      <div class="field-group">
+        <label for="siteUrlInput">检测 URL (必须含 http:// 或 https://)</label>
+        <input id="siteUrlInput" type="url" class="input input-mono" placeholder="https://www.youtube.com" />
+      </div>
+      <div class="field-group">
+        <label for="siteMethodSelect">HTTP 请求方式</label>
+        <select id="siteMethodSelect" class="select">
+          <option value="GET">GET（适合检测页面内容或状态）</option>
+          <option value="HEAD">HEAD（仅测响应头与延迟）</option>
+        </select>
+      </div>
+      <div class="modal-actions">
+        <button id="cancelAddSiteBtn" type="button" class="btn">取消</button>
+        <button id="confirmAddSiteBtn" type="button" class="btn btn-primary">添加站点</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Preview Proxies Modal -->
+  <div id="previewModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="previewModalTitle">
+    <div class="modal-card modal-lg">
+      <div class="modal-header-row">
+        <h3 id="previewModalTitle">节点预览与过滤确认</h3>
+        <span id="previewSummaryText" class="modal-subtitle"></span>
+      </div>
+      <div id="previewTypePills" class="filter-chips"></div>
+      <div class="preview-toolbar">
+        <input id="previewSearchInput" type="search" class="input" placeholder="搜索节点名称 / 协议 / 地址..." />
+        <button id="previewSelectFilteredBtn" type="button" class="btn btn-sm">仅选匹配</button>
+        <button id="previewSelectAllBtn" type="button" class="btn btn-sm">全选</button>
+        <button id="previewClearAllBtn" type="button" class="btn btn-sm">清空</button>
+      </div>
+      <div id="previewList" class="preview-list"></div>
+      <div class="modal-actions">
+        <button id="closePreviewModalBtn" type="button" class="btn">关闭</button>
+        <button id="startSelectedFromPreviewBtn" type="button" class="btn btn-primary">按勾选开始测速</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Export Options Modal -->
+  <div id="exportModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="exportModalTitle">
+    <div class="modal-card">
+      <h3 id="exportModalTitle">导出结果与配置文件</h3>
+      <div id="exportScopeText" class="modal-subtitle"></div>
+      <div id="exportHistoryNotice" class="mode-hint hidden"></div>
+      <label class="checkbox-row">
+        <input id="exportReachableOnlyCheckbox" type="checkbox" checked />
+        <span>仅导出可达节点（过滤 100% 丢包死节点）</span>
+      </label>
+      <label class="checkbox-row">
+        <input id="exportRenameCheckbox" type="checkbox" />
+        <span>按国家与实测速率自动重命名（DNS 批量解析归属地）</span>
+      </label>
+      <div id="exportRenameHint" class="modal-hint-text hidden">节点较多且遇接口限流时可能需要 10～60 秒，请耐心等待。</div>
+      <div class="field-group">
+        <label for="exportTemplateSelect">YAML 输出格式</label>
+        <select id="exportTemplateSelect" class="select">
+          <option value="proxies">仅代理列表（proxies: 片段）</option>
+          <option value="full_profile">完整 Clash 配置（含策略组与分流规则）</option>
+        </select>
+        <div id="exportTemplateHint" class="modal-hint-text">仅节点：适合嵌入现有配置；完整配置：可直接导入 Clash 使用，含自动选择组。</div>
+      </div>
+      <div class="modal-actions modal-actions-wrap">
+        <button id="closeExportModalBtn" type="button" class="btn">取消</button>
+        <button id="exportCsvBtn" type="button" class="btn">导出 CSV 报告</button>
+        <button id="copyExportYamlBtn" type="button" class="btn">复制 YAML</button>
+        <button id="saveExportYamlBtn" type="button" class="btn btn-primary">保存 YAML 文件</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Run History Modal -->
+  <div id="historyModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="historyModalTitle">
+    <div class="modal-card modal-lg">
+      <div class="modal-header-row">
+        <h3 id="historyModalTitle">最近测速历史（本地缓存最近 5 次）</h3>
+        <button id="clearHistoryBtn" type="button" class="btn btn-sm">清空历史</button>
+      </div>
+      <div id="historyList" class="history-list"></div>
+      <div class="modal-actions">
+        <button id="closeHistoryModalBtn" type="button" class="btn">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

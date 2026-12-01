@@ -1,3 +1,11 @@
 .vscode
 *.exe
+*.lnk
+*.log
 clash-speedtest
+dist/
+coverage.out
+.DS_Store
+Thumbs.db
+electron/node_modules/
+electron/dist/
