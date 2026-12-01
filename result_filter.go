@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/faceair/clash-speedtest/speedtester"
+	"github.com/yin-hen/clash-speedtest-desktop/speedtester"
 )
 
 type resultFilter struct {
@@ -29,6 +29,10 @@ func newResultFilter(mode speedtester.SpeedMode) resultFilter {
 
 func (f resultFilter) Match(result *speedtester.Result) bool {
 	if result == nil {
+		return false
+	}
+	// At least one latency probe must succeed before a node can qualify.
+	if result.Latency <= 0 || result.PacketLoss >= 100 {
 		return false
 	}
 	if f.maxLatency > 0 && result.Latency > f.maxLatency {

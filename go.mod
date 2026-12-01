@@ -1,4 +1,4 @@
-module github.com/faceair/clash-speedtest
+module github.com/yin-hen/clash-speedtest-desktop
 
 go 1.24.0
 

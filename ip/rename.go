@@ -108,3 +108,23 @@ func GenerateNodeName(countryCode string, latency time.Duration, downloadSpeed f
 	name, _ := GenerateNodeNameFromTemplate("", countryCode, latency, downloadSpeed, uploadSpeed, nameCount)
 	return name
 }
+
+// UniqueNodeName guarantees exported proxy names are distinct across providers and templates.
+func UniqueNodeName(name string, used map[string]int) string {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		trimmed = "node"
+	}
+	if used[trimmed] == 0 {
+		used[trimmed] = 1
+		return trimmed
+	}
+	for {
+		used[trimmed]++
+		candidate := fmt.Sprintf("%s #%d", trimmed, used[trimmed])
+		if used[candidate] == 0 {
+			used[candidate] = 1
+			return candidate
+		}
+	}
+}

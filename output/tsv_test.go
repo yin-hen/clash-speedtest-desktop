@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/faceair/clash-speedtest/speedtester"
+	"github.com/yin-hen/clash-speedtest-desktop/speedtester"
 )
 
 func TestNewTSVWriter(t *testing.T) {

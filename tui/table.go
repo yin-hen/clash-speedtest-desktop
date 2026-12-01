@@ -5,8 +5,8 @@ import (
 
 	"github.com/charmbracelet/bubbles/table"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/faceair/clash-speedtest/output"
-	"github.com/faceair/clash-speedtest/speedtester"
+	"github.com/yin-hen/clash-speedtest-desktop/output"
+	"github.com/yin-hen/clash-speedtest-desktop/speedtester"
 )
 
 // updateTableRows updates the table rows with current results

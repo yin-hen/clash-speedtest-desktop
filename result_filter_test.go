@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/faceair/clash-speedtest/speedtester"
+	"github.com/yin-hen/clash-speedtest-desktop/speedtester"
 )
 
 func TestResultFilterMatch(t *testing.T) {
@@ -62,6 +62,31 @@ func TestResultFilterMatch(t *testing.T) {
 		result.DownloadSpeed = 0
 		if !filter.Match(result) {
 			t.Fatalf("expected fast mode to ignore download speed")
+		}
+	})
+
+	t.Run("fast mode rejects completely unreachable node even when maxPacketLoss is 100", func(t *testing.T) {
+		filter := resultFilter{
+			mode:          speedtester.SpeedModeFast,
+			maxLatency:    time.Second,
+			maxPacketLoss: 100,
+		}
+		dead := &speedtester.Result{
+			ProxyConfig: map[string]any{"name": "dead-node", "server": "1.1.1.1"},
+			Latency:     0,
+			PacketLoss:  100,
+		}
+		if filter.Match(dead) {
+			t.Fatalf("expected unreachable node (0ms / 100%% loss) to fail fast mode filter")
+		}
+
+		partial := &speedtester.Result{
+			ProxyConfig: map[string]any{"name": "partial-node", "server": "1.1.1.1"},
+			Latency:     80 * time.Millisecond,
+			PacketLoss:  50,
+		}
+		if !filter.Match(partial) {
+			t.Fatalf("expected partially reachable node (80ms / 50%% loss) to pass when maxPacketLoss=100")
 		}
 	})
 
@@ -146,4 +171,27 @@ func TestEarlyStopperShouldContinue(t *testing.T) {
 	if _, err := newEarlyStopper(-1, filter); err == nil {
 		t.Fatalf("expected negative limit to fail")
 	}
+
+	t.Run("early stopper skips unreachable nodes in fast mode", func(t *testing.T) {
+		fastFilter := resultFilter{
+			mode:          speedtester.SpeedModeFast,
+			maxLatency:    time.Second,
+			maxPacketLoss: 100,
+		}
+		fastStopper, err := newEarlyStopper(1, fastFilter)
+		if err != nil {
+			t.Fatalf("create early stopper failed: %s", err)
+		}
+		dead := &speedtester.Result{
+			ProxyConfig: map[string]any{"name": "dead", "server": "1.1.1.1"},
+			Latency:     0,
+			PacketLoss:  100,
+		}
+		if !fastStopper.ShouldContinue(dead) {
+			t.Fatalf("expected dead node not to trigger early stop")
+		}
+		if fastStopper.count != 0 {
+			t.Fatalf("expected dead node count 0, got %d", fastStopper.count)
+		}
+	})
 }

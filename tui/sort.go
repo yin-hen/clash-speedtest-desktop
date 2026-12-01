@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/faceair/clash-speedtest/speedtester"
+	"github.com/yin-hen/clash-speedtest-desktop/speedtester"
 )
 
 func (m *tuiModel) recordSequence(result *speedtester.Result) {
