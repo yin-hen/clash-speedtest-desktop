@@ -1,225 +1,209 @@
-# Clash-SpeedTest
+# Clash Speedtest Desktop
 
-基于 Clash/Mihomo 核心的测速工具，快速测试你的节点速度。
+基于 [faceair/clash-speedtest](https://github.com/faceair/clash-speedtest) 增强开发的 **Clash / Mihomo 桌面测速台与命令行工具**。内置 Mihomo 核心直接通过各个节点建立连接，**无需开启系统代理或 TUN 模式**，支持基准延迟、多目标站点 / AI 解锁检测、下载与上传测速、局部复测以及 Clash 配置导出。
 
-Features:
-1. 无需额外的配置，直接将 Clash/Mihomo 配置本地文件路径或者订阅地址作为参数传入即可
-2. 支持 Proxies 和 Proxy Provider 中定义的全部类型代理节点，兼容性跟 Mihomo 一致
-3. 不依赖额外的 Clash/Mihomo 进程实例，单一工具即可完成测试
-4. 代码简单而且开源，不发布构建好的二进制文件，保证你的节点安全
+## 核心特性
 
-<img width="1346" height="682" alt="Image" src="https://github.com/user-attachments/assets/9fea1d47-251f-4c49-b059-05b5962d4e72" />
+### 1. 桌面测速台（Electron GUI）
+- **免代理直连多路测速**：通过本地环回 HTTP/SSE 引擎调度 Mihomo 核心，不修改系统代理或路由表，支持按 1–24 并发测试代理节点。
+- **AI 与多站点解锁矩阵**：内置 **Google、ChatGPT、Gemini、Claude、GitHub** 连通与地区风控检测，并支持自定义 `GET`/`HEAD` 检测站点；**基准测速地址状态与各站点实测结果独立判定**，不会因测速下载源 `403` 或超时误判站点不可用。
+- **三种测速模式 & 渐进式局部复测**：
+  - `fast`：仅基准延迟、抖动、丢包率与多站点检测。
+  - `download`：额外执行多线程下载测速。
+  - `full`：下载使用 Google/自定义测速源，上传默认使用 `https://speed.cloudflare.com/__up`（支持自建测速服务与独立 `upload-timeout`）。
+  - 支持先用 `fast` 粗筛后勾选优质节点切到 `full` 复测，或换模式仅复测局部节点（自动保留已有高阶传输指标并标注测量时间）。
+- **订阅解析与便捷管理**：
+  - 支持 Clash YAML、`proxy-providers`（完整兼容 `filter`、`exclude-filter`、`override.proxy-name` 等覆盖字段）、Base64 / 单行 V2Ray / VLESS / VMess / SS / Trojan / Hysteria2 订阅，以及含英文逗号的本地文件名。
+  - 自动读取本机 Clash Verge / Clash 预设配置索引，订阅加载慢时可在任意时刻一键取消。
+- **灵活筛选与安全导出**：
+  - 支持按节点名/协议/地址搜索、站点可用/AI 全解锁筛选、节点预览与定向勾选。
+  - 支持导出 **仅代理列表（`proxies`）** 或 **完整 Clash 配置（`full_profile`，含 `7890` 端口、策略组与分流规则）**、按 IP 归属地智能重命名（含本地并发 DNS 预解析与 `ip-api` 限流退避）、仅导出可达节点，以及防公式注入的 **CSV 报告**。
+- **隐私与数据安全**：
+  - 渲染进程启用 `sandbox: true` 与 `contextIsolation: true`，后端仅绑定 `127.0.0.1` 随机端口并校验随机 Bearer Token。
+  - 订阅链接与最近配置经 Electron `safeStorage`（系统 DPAPI / Keychain）加密保存；历史对比记录剥离节点密码与密钥字段。
 
-## Prerequisites/注意事项
+---
 
-### OpenWRT 环境
-在 OpenWRT 环境下使用本工具时，建议临时关闭 OpenClash/Clash/Mihomo 等代理服务，以避免路由冲突影响测速结果的准确性。或者给 OpenClash/Clash/Mihomo 配置进程规则绕过代理：
-```
+## 快速开始
+
+### 方式 A：Windows 免安装便携版（推荐普通用户）
+1. 从 Releases 下载 `Clash-Speedtest-Desktop-win-x64-portable.zip` 并解压到任意文件夹。
+2. 双击运行 **`Clash-Speedtest-Desktop.exe`**（无需安装 Go 或 Node.js）。
+3. 便携版包含根目录 `PORTABLE` 标记文件，所有设置与加密缓存均保存在同目录 `data\` 下，删除目录即可彻底卸载。
+4. 如需使用命令行内核，可直接调用压缩包内的 `resources\clash-speedtest.exe`。
+
+### 方式 B：从源码运行桌面端（Windows / macOS / Linux）
+
+前置环境：**Go 1.24+** 与 **Node.js 20+**。
+
+1. 安装 Electron 运行时依赖：
+   ```bash
+   cd electron
+   npm install
+   cd ..
+   ```
+2. 启动桌面测速台：
+   - **Windows**：双击或执行 `start-desktop.bat`（每次启动前会自动增量编译 `clash-speedtest.exe`）。
+   - **macOS / Linux**：
+     ```bash
+     chmod +x start-desktop.sh
+     ./start-desktop.sh
+     ```
+3. 自行构建 Windows 免安装便携包（输出至 `dist/`）：
+   ```powershell
+   npm --prefix electron run pack:portable
+   # 或直接运行：powershell -ExecutionPolicy Bypass -File .\scripts\build-portable-win.ps1
+   ```
+
+---
+
+## 注意事项（Prerequisites）
+
+### 路由器 / 旁路由 / TUN 环境
+在 OpenWRT 或全局 TUN 代理环境下运行本工具时，建议临时关闭代理或为本程序配置 `DIRECT` 规则，避免二次转发影响真实带宽和延迟测速：
+```yaml
 rules:
   - PROCESS-NAME,clash-speedtest,DIRECT
 ```
 
-### Windows CMD 用户
-在 Windows CMD 中使用时，如果订阅地址包含 `&` 字符，必须使用双引号而非单引号：
+### Windows CMD / PowerShell 参数引号
+如果订阅 URL 含有 `&` 字符，在 Windows CMD / PowerShell 中请使用双引号包裹：
 ```bash
-# 正确
-> clash-speedtest -c "https://domain.com/api/v1/client/subscribe?token=secret&flag=meta"
-
-# 错误
-> clash-speedtest -c 'https://domain.com/api/v1/client/subscribe?token=secret&flag=meta'
+clash-speedtest -c "https://domain.com/api/v1/client/subscribe?token=secret&flag=meta"
 ```
 
-## 使用方法
+---
 
+## 命令行（CLI）用法
+
+### 编译或安装二进制
 ```bash
-# 支持从源码安装，或从 Release 里下载由 Github Action 自动构建的二进制文件
-> go install github.com/faceair/clash-speedtest@latest
+# 直接通过 Go 安装 CLI
+go install github.com/yin-hen/clash-speedtest-desktop@latest
 
-# 查看版本
-> clash-speedtest -v
+# 或从本地源码构建
+go build -tags=with_gvisor -o clash-speedtest .
+# Windows:
+go build -tags=with_gvisor -o clash-speedtest.exe .
+```
 
-# 查看帮助
-> clash-speedtest -h
+### 参数说明（`clash-speedtest -h`）
+```text
 Usage of clash-speedtest:
-  -c string
-        configuration file path, also support http(s) url
-  -ua string
-        User-Agent for fetching config from http(s) URL (default: mihomo kernel UA, e.g. mihomo/1.10.0)
-  -f string
-        filter proxies by name, use regexp (default ".*")
   -b string
         block proxies by keywords, use | to separate multiple keywords (example: -b 'rate|x1|1x')
+  -c string
+        config file path, also support http(s) url
+  -concurrent int
+        download concurrent size (default 4)
+  -download-size int
+        download size for testing proxies (default 52428800)
+  -early-stop int
+        stop testing after this many results pass filters (0 disables)
+  -f string
+        filter proxies by name, use regexp (default ".+")
+  -fast
+        fast mode (alias for --speed-mode fast)
+  -gist-address string
+        github gist address or id for updating output (filename uses output basename)
+  -gist-token string
+        github gist token for updating output
+  -listen string
+        listen address for HTTP/SSE API server (default "127.0.0.1:0")
+  -max-latency duration
+        filter latency greater than this value (default 1s)
+  -max-packet-loss float
+        filter packet loss greater than this value(unit: %) (default 100)
+  -min-download-speed float
+        filter download speed less than this value(unit: MB/s) (default 5)
+  -min-upload-speed float
+        filter upload speed less than this value(unit: MB/s, full mode only) (default 2)
+  -output string
+        output config file path
+  -rename
+        rename nodes with IP location and speed (default true)
+  -rename-template string
+        name template for renaming (Go text/template). Placeholders: {{.Flag}}, {{.CountryCode}}, {{.Index}}, {{.Direction}}, {{.Speed}}, {{.SpeedUnit}}, {{.LatencyMs}}, {{.DownloadSpeedMBps}}, {{.UploadSpeedMBps}}. Empty = default format
+  -repo-address string
+        github repository address or owner/repo for updating output
+  -repo-branch string
+        repository branch for uploading output (default: repository default branch)
+  -repo-file-path string
+        repository file path for uploading output (default: output basename)
+  -repo-token string
+        github token for updating repository file
+  -serve
+        run local HTTP/SSE API server for desktop GUI
   -server-url string
         server url or direct download url (default "https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg")
   -speed-mode string
         speed test mode: fast, download, full (default "download")
-  -download-size int
-        download size for testing proxies (default 50MB)
-  -upload-size int
-        upload size for testing proxies (full mode only) (default 20MB)
   -timeout duration
         timeout for testing proxies (default 5s)
-  -concurrent int
-        download concurrent size (default 4)
-  -output string
-        output config file path (default "")
-  -max-latency duration
-        filter latency greater than this value (default 800ms)
-  -max-packet-loss float
-        filter packet loss greater than this value(unit: %) (default 100)
-  -min-download-speed float
-        filter speed less than this value(unit: MB/s) (default 5)
-  -min-upload-speed float
-        filter upload speed less than this value(unit: MB/s, full mode only) (default 2)
-  -early-stop int
-        stop testing after this many results pass filters (0 disables)
-  -rename
-        rename nodes with IP location and speed
-  -fast
-        fast mode (alias for --speed-mode fast)
-  -gist-token string
-        GitHub personal access token for gist upload
-  -gist-address string
-        gist URL or ID for uploading output file (filename uses output basename)
-  -repo-token string
-        GitHub personal access token for repository file upload
-  -repo-address string
-        repository URL or owner/repo for uploading output file
-  -repo-file-path string
-        repository file path for uploading output file (default: output basename)
-  -repo-branch string
-        repository branch for uploading output file (default: repository default branch)
-
-# 演示：
-
-# 1. 测试全部节点，使用 HTTP 订阅地址
-# 请在订阅地址后面带上 flag=meta 参数，否则无法识别出节点类型
-> clash-speedtest -c 'https://domain.com/api/v1/client/subscribe?token=secret&flag=meta'
-
-# 2. 测试香港节点，使用正则表达式过滤，使用本地文件
-> clash-speedtest -c ~/.config/clash/config.yaml -f 'HK|港'
-节点                                        	带宽          	延迟
-Premium|广港|IEPL|01                        	484.80KB/s  	815.00ms
-Premium|广港|IEPL|02                        	N/A         	N/A
-Premium|广港|IEPL|03                        	2.62MB/s    	333.00ms
-Premium|广港|IEPL|04                        	1.46MB/s    	272.00ms
-Premium|广港|IEPL|05                        	3.87MB/s    	249.00ms
-
-# 3. 当然你也可以混合使用
-> clash-speedtest -c "https://domain.com/api/v1/client/subscribe?token=secret&flag=meta,/home/.config/clash/config.yaml"
-
-# 4. 筛选出延迟低于 800ms 且下载速度大于 5MB/s 的节点，并输出到 filtered.yaml
-> clash-speedtest -c "https://domain.com/api/v1/client/subscribe?token=secret&flag=meta" -output filtered.yaml -max-latency 800ms -min-download-speed 5
-# 筛选后的配置文件可以直接粘贴到 Clash/Mihomo 中使用，或是贴到 Github\Gist 上通过 Proxy Provider 引用。
-# 如果只需要前 20 个满足筛选条件的节点，可以加 -early-stop 20，达到数量后会停止继续测速。
-
-# 5. 使用 -rename 选项按照 IP 地区和下载速度重命名节点
-> clash-speedtest -c config.yaml -output result.yaml -rename
-# 重命名后的节点名称格式：🇺🇸 US 001 | ⬇️ 15.67MB/s
-# 包含国旗 emoji、国家代码和下载速度
-
-# 6. 快速测试模式
-> clash-speedtest -f 'HK' -fast -c ~/.config/clash/config.yaml
-# 此命令将只测试节点延迟，跳过其他测试项目，适用于：
-# - 快速检查节点是否可用
-# - 只需要检查延迟的场景
-# - 需要快速得到测试结果的场景
-🇭🇰 香港 HK-10 100% |██████████████████| (20/20, 13 it/min)
-序号    节点名称                类型            延迟
-1.      🇭🇰 香港 HK-01           Trojan          657ms
-2.      🇭🇰 香港 HK-20           Trojan          649ms
-3.      🇭🇰 香港 HK-15           Trojan          674ms
-4.      🇭🇰 香港 HK-19           Trojan          649ms
-5.      🇭🇰 香港 HK-12           Trojan          667ms
-
-# 7. 上传到 GitHub Gist
-> clash-speedtest -c config.yaml -output result.yaml -gist-token "ghp_xxx" -gist-address "https://gist.github.com/user/abc123"
-# 测试完成后，会将 result.yaml 上传到指定的 Gist，文件名与 -output 保持一致（去除目录前缀）
-# gist-address 可以是完整的 Gist URL，也可以是 Gist ID（如 abc123）
-# Gist/Repo 上传与远程配置 URL 加载默认遵循环境代理变量（HTTPS_PROXY/HTTP_PROXY）。
-
-# 8. 上传到 GitHub 仓库文件（默认写入 output 文件名）
-> clash-speedtest -c config.yaml -output result.yaml -repo-token "ghp_xxx" -repo-address "user/repo"
-# 测试完成后，会将 result.yaml 上传到仓库默认分支下的 result.yaml
-
-# 9. 上传到 GitHub 仓库指定分支与路径
-> clash-speedtest -c config.yaml -output result.yaml -repo-token "ghp_xxx" -repo-address "https://github.com/user/repo" -repo-file-path "configs/subscriptions/result.yaml" -repo-branch "main"
+  -ua string
+        User-Agent for fetching config from http(s) URL (default: mihomo kernel UA, e.g. mihomo/1.10.0)
+  -upload-size int
+        upload size for testing proxies (full mode only) (default 20971520)
+  -upload-timeout duration
+        timeout for upload speed test (full mode only) (default 15s)
+  -v    show version information
+  -watch-stdin
+        exit server when stdin closes (used by desktop parent process)
 ```
 
-## GitHub Token 创建与权限
+### 常用示例
+```bash
+# 1. 使用 HTTP 订阅链接测试（Mihomo 兼容节点建议带 flag=meta）
+clash-speedtest -c "https://domain.com/api/v1/client/subscribe?token=secret&flag=meta"
 
-### 1) 更新 Gist（`-gist-token`）
+# 2. 正则筛选香港节点并在本地文件中测速
+clash-speedtest -c ~/.config/clash/config.yaml -f "HK|港"
 
-推荐使用 **Personal access tokens (classic)**：
+# 3. 混合多个本地/远程配置源
+clash-speedtest -c "https://domain.com/sub?flag=meta,/home/.config/clash/config.yaml"
 
-1. 打开 GitHub `Settings` → `Developer settings` → `Personal access tokens` → `Tokens (classic)`。
-2. 点击 `Generate new token (classic)`。
-3. 仅勾选最小权限：`gist`。
-4. 生成后复制 token，作为 `-gist-token` 传入。
+# 4. 筛选低延迟高带宽节点并导出 YAML（满足 20 个后提前停止）
+clash-speedtest -c "https://domain.com/sub?flag=meta" -output filtered.yaml -max-latency 800ms -min-download-speed 5 -early-stop 20
 
-最小权限结论：
-- `gist`：必需（用于通过 API 更新 Gist 文件）。
+# 5. 快速延迟检测模式
+clash-speedtest -c ~/.config/clash/config.yaml -f "HK" -fast
 
-### 2) 更新仓库文件（`-repo-token`）
-
-可选两种 token：
-
-#### A. Fine-grained PAT（推荐）
-
-1. 打开 GitHub `Settings` → `Developer settings` → `Personal access tokens` → `Fine-grained tokens`。
-2. `Repository access` 选择目标仓库（建议 `Only select repositories`）。
-3. 在 `Repository permissions` 中设置：
-   - `Contents`: **Read and write**（必需）
-4. 生成后复制 token，作为 `-repo-token` 传入。
-
-#### B. Tokens (classic)
-
-- 更新**公开仓库**文件：至少 `public_repo`。
-- 更新**私有仓库**文件：至少 `repo`。
-
-最小权限结论：
-- Fine-grained PAT：`Contents: Read and write`。
-- Classic PAT：公有仓库 `public_repo`，私有仓库 `repo`。
-
-### 常见权限问题
-
-- `401 Unauthorized`：token 无效、过期，或复制时有空格/换行。
-- `403 Forbidden`：token 权限不足，或目标分支启用了保护策略（可能禁止直接 push/commit）。
-- `404 Not Found`：仓库地址/路径/分支不正确，或 token 对该仓库不可见。
-
-> 安全建议：不要把 token 提交到仓库；优先通过环境变量或 CI Secret 注入。
-
-## 测速原理
-
-通过 HTTP GET 请求下载指定大小的文件，默认使用 https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg 进行测试，计算下载时间得到下载速度。因为 speed.cloudflare.com 容易返回 403，所以默认不再使用它作为测速入口。
-
-当 server-url 不带 path 时 (使用 https://speed.cloudflare.com 或自建测速服务)，使用 /__down 和 /__up 完成下载与上传测试。
-当 server-url 带 path 时，会被识别为直接下载地址，只进行下载测速。
-
-如果你确认 https://speed.cloudflare.com 可以访问并希望测试上传，请显式设置为 full 模式，例如：
-```shell
-clash-speedtest --server-url "https://speed.cloudflare.com" --speed-mode full
-```
-或者你也可以自己搭建一个测速服务器，用来测试下载和上传速度：
-
-```shell
-# 在您需要进行测速的服务器上安装和启动测速服务器
-> go install github.com/faceair/clash-speedtest/download-server@latest
-> download-server
-
-# 此时在本地使用 http://your-server-ip:8080 作为 server-url 即可
-> clash-speedtest --server-url "http://your-server-ip:8080" --speed-mode full
+# 6. 上传结果到 GitHub Gist 或仓库
+clash-speedtest -c config.yaml -output result.yaml -gist-token "ghp_xxx" -gist-address "https://gist.github.com/user/abc123"
+clash-speedtest -c config.yaml -output result.yaml -repo-token "ghp_xxx" -repo-address "user/repo" -repo-file-path "configs/result.yaml"
 ```
 
+---
 
-测试结果：
-1. 带宽 是指下载指定大小文件的速度，即一般理解中的下载速度。当这个数值越高时表明节点的出口带宽越大。
-2. 延迟 是指 HTTP GET 请求拿到第一个字节的的响应时间，即一般理解中的 TTFB。当这个数值越低时表明你本地到达节点的延迟越低，可能意味着中转节点有 BGP 部署、出海线路是 IEPL、IPLC 等。
+## 自建测速服务端 & 测速原理
 
-请注意带宽跟延迟是两个独立的指标，两者并不关联：
-1. 可能带宽很高但是延迟也很高，这种情况下你下载速度很快但是打开网页的时候却很慢，可能是是中转节点没有 BGP 加速，但出海线路带宽很充足。
-2. 可能带宽很低但是延迟也很低，这种情况下你打开网页的时候很快但是下载速度很慢，可能是中转节点有 BGP 加速，但出海线路的 IEPL、IPLC 带宽很小。
+默认下载测速使用 `https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg`（因 `speed.cloudflare.com` 对部分代理 IP 容易返回 `403`）。当 `--server-url` 不带路径时（如自建 `download-server`），程序会自动使用 `/__down` 与 `/__up` 完成双向测速：
 
-## License
+```bash
+go build -o download-server ./download-server
+./download-server
 
-[GPL-3.0](LICENSE)
+# 客户端测速
+clash-speedtest --server-url "http://your-server-ip:8080" --speed-mode full
+```
+
+> 安全建议：切勿把订阅链接、Gist/Repo PAT 等凭据提交至公共 Git 仓库；桌面端历史与配置导出请妥善保管本地文件。
+
+---
+
+## 开发测试
+
+```bash
+# Go 静态检查与全量单元测试
+go vet ./...
+go test -count=1 ./...
+
+# Electron 前端状态与解析单元测试
+npm --prefix electron test
+```
+
+## 开源协议与致谢
+
+- 原项目：[faceair/clash-speedtest](https://github.com/faceair/clash-speedtest)
+- 核心代理协议实现：[MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo)
+- 许可证：[GPL-3.0](LICENSE)
