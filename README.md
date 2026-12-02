@@ -35,9 +35,9 @@
 ## 快速开始
 
 ### 方式 A：直接下载可执行版本（推荐普通用户）
-1. **桌面免安装便携版（Windows x64）**：从 Releases 下载 `Clash-Speedtest-Desktop-win-x64-portable.zip` 并解压到任意文件夹，双击 **`Clash-Speedtest-Desktop.exe`** 即可运行（无需安装 Go 或 Node.js）。
+1. **桌面免安装便携版（Windows x64，带图形界面）**：从 Releases 下载 **`Clash-Speedtest-Desktop-win-x64-portable.zip`**（约 `128 MB`）并解压到任意文件夹，双击 **`Clash-Speedtest-Desktop.exe`** 即可运行（无需安装 Go 或 Node.js）。
 2. **数据便携隔离**：便携版包含根目录 `PORTABLE` 标记文件，所有设置与加密缓存均保存在同目录 `data\` 下，删除目录即可彻底卸载。
-3. **命令行版内核**：压缩包内自带 `resources\clash-speedtest.exe`；macOS / Linux / ARM64 用户也可直接在 Releases 下载对应平台的命令行压缩包。
+3. **纯命令行版（CLI，无图形界面）**：便携包内自带 `resources\clash-speedtest.exe`；Windows / macOS / Linux 用户也可直接下载 Releases 中以 **`clash-speedtest-cli_`** 开头（约 `11–13 MB`）的各平台命令行压缩包。**命令行版需在终端通过 `-c` 传入配置运行，直接双击会因未指定配置文件而立即退出。**
 
 ### 方式 B：从源码运行桌面端（Windows / macOS / Linux）
 

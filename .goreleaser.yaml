@@ -1,10 +1,12 @@
 version: 2
+project_name: clash-speedtest-cli
 before:
   hooks:
     - go mod tidy
     - go generate ./...
 builds:
-  - env:
+  - binary: clash-speedtest
+    env:
       - CGO_ENABLED=0
     flags:
       - -tags=with_gvisor

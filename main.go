@@ -97,6 +97,8 @@ func main() {
 	}
 
 	if *configPathsConfig == "" {
+		fmt.Fprintln(os.Stderr, "请通过 -c 参数指定本地配置文件或订阅链接（示例: clash-speedtest -c config.yaml），查看帮助请加 -h。")
+		fmt.Fprintln(os.Stderr, "如需带图形界面的桌面端，请下载 Clash-Speedtest-Desktop-win-x64-portable.zip 并双击 Clash-Speedtest-Desktop.exe。")
 		log.Fatalln("please specify the configuration file")
 	}
 
