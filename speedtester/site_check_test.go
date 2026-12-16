@@ -48,6 +48,30 @@ func TestEvaluateSiteResponse(t *testing.T) {
 			wantStatus: SiteStatusBlocked,
 		},
 		{
+			name:       "gemini 200 CHN region blocked",
+			rule:       SiteRuleGemini,
+			statusCode: http.StatusOK,
+			finalURL:   "https://gemini.google.com/",
+			body:       `window.WIZ_global_data = [,2,1,200,"CHN"];`,
+			wantStatus: SiteStatusBlocked,
+		},
+		{
+			name:       "gemini 200 JPN with 45631641 flag available",
+			rule:       SiteRuleGemini,
+			statusCode: http.StatusOK,
+			finalURL:   "https://gemini.google.com/app",
+			body:       `window.WIZ_global_data = [45631641,2,1,200,"JPN"];`,
+			wantStatus: SiteStatusAvailable,
+		},
+		{
+			name:       "gemini 200 WIZ page without 45631641 blocked",
+			rule:       SiteRuleGemini,
+			statusCode: http.StatusOK,
+			finalURL:   "https://gemini.google.com/",
+			body:       `window.WIZ_global_data = [,2,1,200,"HKG"];`,
+			wantStatus: SiteStatusBlocked,
+		},
+		{
 			name:       "claude 405 reachable",
 			rule:       SiteRuleClaude,
 			statusCode: http.StatusMethodNotAllowed,
@@ -111,6 +135,93 @@ func TestNormalizeSiteTargets(t *testing.T) {
 
 	if _, err := NormalizeSiteTargets([]SiteTarget{{Name: "Bad", URL: "ftp://example.com", Enabled: true}}); err == nil {
 		t.Fatalf("expected error for non-http scheme")
+	}
+}
+
+func TestExtractSiteRegionAndSummary(t *testing.T) {
+	tests := []struct {
+		name       string
+		rule       string
+		statusCode int
+		finalURL   string
+		headers    http.Header
+		body       string
+		wantRegion string
+	}{
+		{
+			name:       "gemini ISO3 normalized to JP",
+			rule:       SiteRuleGemini,
+			statusCode: http.StatusOK,
+			body:       `window.WIZ_global_data = [,2,1,200,"JPN"];`,
+			wantRegion: "JP",
+		},
+		{
+			name:       "netflix locale header",
+			rule:       SiteRuleNetflix,
+			statusCode: http.StatusOK,
+			headers:    http.Header{"X-Originating-Url": []string{"https://www.netflix.com/sg/title/81280792"}},
+			wantRegion: "SG",
+		},
+		{
+			name:       "netflix default US on 200",
+			rule:       SiteRuleNetflix,
+			statusCode: http.StatusOK,
+			finalURL:   "https://www.netflix.com/title/81280792",
+			wantRegion: "US",
+		},
+		{
+			name:       "youtube INNERTUBE_CONTEXT_GL",
+			rule:       SiteRuleYouTube,
+			statusCode: http.StatusOK,
+			body:       `{"INNERTUBE_CONTEXT_GL":"JP"}`,
+			wantRegion: "JP",
+		},
+		{
+			name:       "disney redirect url",
+			rule:       SiteRuleDisney,
+			statusCode: http.StatusOK,
+			finalURL:   "https://www.disneyplus.com/en-sg",
+			wantRegion: "SG",
+		},
+		{
+			name:       "tiktok region",
+			rule:       SiteRuleTikTok,
+			statusCode: http.StatusOK,
+			body:       `{"region":"SG"}`,
+			wantRegion: "SG",
+		},
+		{
+			name:       "primevideo territory",
+			rule:       SiteRulePrimeVideo,
+			statusCode: http.StatusOK,
+			body:       `{"currentTerritory":"JP"}`,
+			wantRegion: "JP",
+		},
+		{
+			name:       "cloudflare trace",
+			rule:       SiteRuleCloudflare,
+			statusCode: http.StatusOK,
+			body:       "ip=1.2.3.4\nloc=JP\n",
+			wantRegion: "JP",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := ExtractSiteRegion(tt.rule, tt.statusCode, tt.finalURL, tt.headers, tt.body)
+			if got != tt.wantRegion {
+				t.Fatalf("ExtractSiteRegion() = %q, want %q", got, tt.wantRegion)
+			}
+		})
+	}
+
+	regions, multi := SummarizeSiteRegions([]SiteCheckResult{
+		{ID: "chatgpt", Region: "JP"},
+		{ID: "gemini", Region: "JPN"},
+		{ID: "netflix", Region: "SG"},
+	})
+	if !multi || len(regions) != 2 || regions[0] != "JP" || regions[1] != "SG" {
+		t.Fatalf("unexpected SummarizeSiteRegions: regions=%v multi=%v", regions, multi)
 	}
 }
 

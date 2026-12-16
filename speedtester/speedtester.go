@@ -1038,6 +1038,10 @@ type Result struct {
 	UploadTime        time.Duration     `json:"upload_time"`
 	UploadSpeed       float64           `json:"upload_speed"`
 	UploadError       string            `json:"upload_error"`
+	ExitIP            string            `json:"exit_ip,omitempty"`
+	ExitRegion        string            `json:"exit_region,omitempty"`
+	SiteRegions       []string          `json:"site_regions,omitempty"`
+	MultiRegion       bool              `json:"multi_region,omitempty"`
 	SiteResults       []SiteCheckResult `json:"site_results,omitempty"`
 }
 
@@ -1154,7 +1158,42 @@ func (st *SpeedTester) testProxyContext(ctx context.Context, name string, proxy 
 		if result.PacketLoss >= 100 && latencyResult.statusCode == 0 && pingTimeout > 0 && pingTimeout < siteTimeout {
 			siteTimeout = pingTimeout
 		}
-		result.SiteResults = st.TestSites(ctx, proxy, st.siteTargets, siteTimeout)
+		var (
+			siteWG     sync.WaitGroup
+			siteRes    []SiteCheckResult
+			exitIP     string
+			exitRegion string
+		)
+		siteWG.Add(2)
+		go func() {
+			defer siteWG.Done()
+			siteRes = st.TestSites(ctx, proxy, st.siteTargets, siteTimeout)
+		}()
+		go func() {
+			defer siteWG.Done()
+			exitIP, exitRegion = st.ProbeExitIP(ctx, proxy, siteTimeout)
+		}()
+		siteWG.Wait()
+
+		result.SiteResults = siteRes
+		result.ExitIP = exitIP
+		result.ExitRegion = exitRegion
+		regions, multi := SummarizeSiteRegions(siteRes)
+		if exitRegion != "" {
+			hasExit := false
+			for _, reg := range regions {
+				if reg == exitRegion {
+					hasExit = true
+					break
+				}
+			}
+			if !hasExit {
+				regions = append([]string{exitRegion}, regions...)
+			}
+			multi = len(regions) > 1
+		}
+		result.SiteRegions = regions
+		result.MultiRegion = multi
 	}
 
 	if st.mode.IsFast() || result.PacketLoss == 100 || ctx.Err() != nil {

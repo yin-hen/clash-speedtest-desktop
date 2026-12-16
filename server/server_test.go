@@ -40,8 +40,8 @@ func TestHealthAndDefaultSites(t *testing.T) {
 		t.Fatalf("expected apiVersion >= 2, got %+v", body["apiVersion"])
 	}
 	sites, ok := body["defaultSites"].([]any)
-	if !ok || len(sites) != 5 {
-		t.Fatalf("expected 5 default sites (Google, ChatGPT, Gemini, Claude, GitHub), got %+v", body["defaultSites"])
+	if !ok || len(sites) != 10 {
+		t.Fatalf("expected 10 default preset sites, got %d (%+v)", len(sites), body["defaultSites"])
 	}
 }
 

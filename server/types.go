@@ -64,6 +64,10 @@ type ResultDTO struct {
 	ProxyType         string                        `json:"proxyType"`
 	Server            string                        `json:"server"`
 	Port              string                        `json:"port"`
+	ExitIP            string                        `json:"exitIp,omitempty"`
+	ExitRegion        string                        `json:"exitRegion,omitempty"`
+	SiteRegions       []string                      `json:"siteRegions,omitempty"`
+	MultiRegion       bool                          `json:"multiRegion,omitempty"`
 	LatencyMs         int64                         `json:"latencyMs"`
 	JitterMs          int64                         `json:"jitterMs"`
 	PacketLoss        float64                       `json:"packetLoss"`
@@ -132,6 +136,10 @@ func toResultDTO(r *speedtester.Result) ResultDTO {
 		ProxyType:         r.ProxyType,
 		Server:            r.Server,
 		Port:              r.Port,
+		ExitIP:            r.ExitIP,
+		ExitRegion:        r.ExitRegion,
+		SiteRegions:       r.SiteRegions,
+		MultiRegion:       r.MultiRegion,
 		LatencyMs:         r.Latency.Milliseconds(),
 		JitterMs:          r.Jitter.Milliseconds(),
 		PacketLoss:        r.PacketLoss,
