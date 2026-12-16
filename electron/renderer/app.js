@@ -1069,7 +1069,7 @@ function openRowContextMenu(e, result) {
   addItem(
     '在 ipfinal 查看出口 IP ↗',
     () => {
-      const target = `https://ipfinal.com/${encodeURIComponent(result.exitIp)}`;
+      const target = `https://ipfinal.com/ip?q=${encodeURIComponent(result.exitIp)}`;
       window.desktopAPI?.openExternalUrl?.(target);
     },
     !result.exitIp
@@ -1391,10 +1391,10 @@ function buildDetailRow(result, colSpan) {
     if (result.exitIp) {
       const ipfinalBtn = createEl('button', 'link-pill-btn', 'ipfinal ↗');
       ipfinalBtn.type = 'button';
-      ipfinalBtn.title = `在浏览器中查看 https://ipfinal.com/${result.exitIp}`;
+      ipfinalBtn.title = `在浏览器中查看 https://ipfinal.com/ip?q=${result.exitIp}`;
       ipfinalBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        const target = `https://ipfinal.com/${encodeURIComponent(result.exitIp)}`;
+        const target = `https://ipfinal.com/ip?q=${encodeURIComponent(result.exitIp)}`;
         if (window.desktopAPI && typeof window.desktopAPI.openExternalUrl === 'function') {
           window.desktopAPI.openExternalUrl(target);
         }
