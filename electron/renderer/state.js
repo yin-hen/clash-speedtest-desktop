@@ -19,7 +19,9 @@ export function classifyLatencyBadge(result) {
     return { tone: 'err', text: '超时 / 失败', title: '' };
   }
   if (result.latencyMs > 0 && result.packetLoss < 100) {
-    return { tone: 'ok', text: `${Math.round(result.latencyMs)}ms`, title: '' };
+    const ms = Math.round(result.latencyMs);
+    const tone = ms < 250 ? 'ok' : ms <= 600 ? 'warn' : 'slow';
+    return { tone, text: `${ms}ms`, title: '' };
   }
   if (Number(result.latencyStatusCode) >= 400) {
     const code = Number(result.latencyStatusCode);
@@ -88,23 +90,66 @@ export function getSiteResultMap(result) {
   return map;
 }
 
-export function classifySiteBadge(siteResult) {
+export function summarizeResultRegions(result) {
+  if (!result) {
+    return { regions: [], multiRegion: false };
+  }
+  const seen = new Set();
+  const regions = [];
+  const add = (code) => {
+    const c = String(code || '').trim().toUpperCase();
+    if (c && !seen.has(c)) {
+      seen.add(c);
+      regions.push(c);
+    }
+  };
+  if (Array.isArray(result.siteRegions) && result.siteRegions.length > 0) {
+    for (const c of result.siteRegions) add(c);
+  } else {
+    if (result.exitRegion) add(result.exitRegion);
+    if (Array.isArray(result.siteResults)) {
+      for (const s of result.siteResults) {
+        if (s && s.region) add(s.region);
+      }
+    }
+  }
+  return {
+    regions,
+    multiRegion: Boolean(result.multiRegion) || regions.length > 1,
+  };
+}
+
+export function classifySiteBadge(siteResult, displayMode = 'full') {
   if (!siteResult) {
     return { tone: 'neutral', symbol: '—', text: '未测' };
   }
+  const region = siteResult.region ? String(siteResult.region).trim().toUpperCase() : '';
   if (siteResult.status === 'available') {
+    const latText = siteResult.latency_ms > 0 ? `${siteResult.latency_ms}ms` : '可用';
+    let text = region ? `${region} · ${latText}` : latText;
+    if (displayMode === 'latency') {
+      text = latText;
+    } else if (displayMode === 'region') {
+      text = region || latText;
+    }
     return {
       tone: 'ok',
       symbol: '✓',
-      text: `${siteResult.latency_ms > 0 ? siteResult.latency_ms + 'ms' : '可用'}`,
+      text,
     };
   }
   if (siteResult.status === 'blocked') {
     const code = siteResult.status_code ? String(siteResult.status_code) : '拦截';
+    let text = region ? `${region} · ${code}` : code;
+    if (displayMode === 'latency') {
+      text = code;
+    } else if (displayMode === 'region') {
+      text = region || code;
+    }
     return {
       tone: 'warn',
       symbol: '✕',
-      text: code,
+      text,
     };
   }
   return {
@@ -148,19 +193,55 @@ export function classifyTransferFailure(errorMessage, kind = 'upload') {
   };
 }
 
-export function matchesQuickFilter(result, filterKey, searchText, mode = 'fast') {
+export function matchesQuickFilter(
+  result,
+  filterKey,
+  searchText,
+  mode = 'fast',
+  siteFilter = '',
+  regionFilter = ''
+) {
   if (!result) return false;
   const query = (searchText || '').trim().toLowerCase();
   if (query) {
-    const nameMatch = (result.proxyName || '').toLowerCase().includes(query);
-    const typeMatch = (result.proxyType || '').toLowerCase().includes(query);
-    const serverMatch = (result.server || '').toLowerCase().includes(query);
-    if (!nameMatch && !typeMatch && !serverMatch) {
+    const { regions } = summarizeResultRegions(result);
+    const hay = [
+      result.proxyName,
+      result.proxyType,
+      result.server,
+      result.exitIp,
+      regions.join(' '),
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    if (!hay.includes(query)) {
       return false;
     }
   }
 
   const siteMap = getSiteResultMap(result);
+  if (siteFilter) {
+    if (siteFilter === 'transfer_ok') {
+      if (!(result.latencyMs > 0 && result.packetLoss < 100)) return false;
+      if (mode !== 'fast') {
+        const downloadOK = !result.downloadError && (result.downloadSpeed || 0) > 0;
+        if (!downloadOK) return false;
+        if (mode === 'full' && !(!result.uploadError && (result.uploadSpeed || 0) > 0)) return false;
+      }
+    } else if (siteFilter.startsWith('site:')) {
+      const siteId = siteFilter.slice(5);
+      const site = siteMap.get(siteId);
+      if (!site || site.status !== 'available') return false;
+    }
+  }
+  if (regionFilter) {
+    const targetRegion = String(regionFilter).trim().toUpperCase();
+    const { regions } = summarizeResultRegions(result);
+    if (!regions.includes(targetRegion)) {
+      return false;
+    }
+  }
   switch (filterKey) {
     case 'reachable':
       return hasAnyReachableSignal(result);
@@ -182,6 +263,9 @@ export function matchesQuickFilter(result, filterKey, searchText, mode = 'fast')
       if (aiIds.length === 0) return false;
       return aiIds.every((id) => siteMap.get(id).status === 'available');
     }
+    case 'multi_region': {
+      return summarizeResultRegions(result).multiRegion;
+    }
     case 'all':
     case '':
       return true;
@@ -201,6 +285,14 @@ export function sortResultsList(results, sortBy, sortDir) {
   list.sort((a, b) => {
     if (sortBy === 'name') {
       return dir * (a.proxyName || '').localeCompare(b.proxyName || '');
+    }
+    if (sortBy === 'region') {
+      const ra = summarizeResultRegions(a).regions.join('/');
+      const rb = summarizeResultRegions(b).regions.join('/');
+      if (!ra && !rb) return 0;
+      if (!ra) return 1;
+      if (!rb) return -1;
+      return dir * ra.localeCompare(rb);
     }
     if (sortBy === 'download') {
       return dir * ((a.downloadSpeed || 0) - (b.downloadSpeed || 0));
@@ -253,6 +345,7 @@ export function computeSummaryStats(results, activeSites) {
         return aiKeys.every((id) => m.get(id)?.status === 'available');
       }).length
     : 0;
+  const multiRegionCount = results.filter((r) => summarizeResultRegions(r).multiRegion).length;
 
   return {
     total,
@@ -260,8 +353,62 @@ export function computeSummaryStats(results, activeSites) {
     avgLatency,
     maxDownload,
     aiUnlockedCount,
+    multiRegionCount,
     hasAiSites: aiKeys.length > 0,
   };
+}
+
+export function pickRecommendedNode(results, activeSites = []) {
+  if (!Array.isArray(results) || results.length === 0) {
+    return null;
+  }
+  const aiKeys = ['chatgpt', 'gemini', 'claude'].filter((id) =>
+    (Array.isArray(activeSites) ? activeSites : []).some((s) => s && s.id === id && s.enabled !== false)
+  );
+  const effectiveLatency = (r) => {
+    if (r.latencyMs > 0 && r.packetLoss < 100) return r.latencyMs;
+    const siteLatencies = (Array.isArray(r.siteResults) ? r.siteResults : [])
+      .filter((s) => s && s.status === 'available' && s.latency_ms > 0)
+      .map((s) => s.latency_ms);
+    if (siteLatencies.length > 0) {
+      return Math.round(siteLatencies.reduce((a, b) => a + b, 0) / siteLatencies.length);
+    }
+    return Number.MAX_SAFE_INTEGER;
+  };
+  const sortBest = (list) =>
+    [...list].sort((a, b) => {
+      const la = effectiveLatency(a);
+      const lb = effectiveLatency(b);
+      if (la !== lb) return la - lb;
+      return (b.downloadSpeed || 0) - (a.downloadSpeed || 0);
+    });
+
+  if (aiKeys.length > 0) {
+    const aiNodes = results.filter((r) => {
+      if (!r) return false;
+      const m = getSiteResultMap(r);
+      return aiKeys.every((id) => m.get(id)?.status === 'available');
+    });
+    if (aiNodes.length > 0) {
+      const best = sortBest(aiNodes)[0];
+      const lat = effectiveLatency(best);
+      const latLabel = lat < Number.MAX_SAFE_INTEGER ? `${lat}ms` : '';
+      return {
+        result: best,
+        reason: latLabel ? `AI 全解锁 · ${latLabel}` : 'AI 全解锁',
+      };
+    }
+  }
+
+  const reachableNodes = results.filter((r) => r && r.latencyMs > 0 && r.packetLoss < 100);
+  if (reachableNodes.length > 0) {
+    const best = sortBest(reachableNodes)[0];
+    return {
+      result: best,
+      reason: `延迟最低 · ${Math.round(best.latencyMs)}ms`,
+    };
+  }
+  return null;
 }
 
 export function canStartNewJob(jobStatus) {
@@ -519,9 +666,9 @@ function escapeCsvField(value) {
 
 export function buildResultsCsv(results, sites = [], mode = 'fast') {
   const enabledSites = Array.isArray(sites) ? sites : [];
-  const headers = ['节点名称', '协议', '地址', '端口', '基准延迟(ms)', '抖动(ms)', '丢包率(%)'];
+  const headers = ['节点名称', '协议', '地址', '端口', '出口IP', '识别国家', '多国分流', '基准延迟(ms)', '抖动(ms)', '丢包率(%)'];
   for (const site of enabledSites) {
-    headers.push(`${site.name}状态`, `${site.name}延迟(ms)`);
+    headers.push(`${site.name}状态`, `${site.name}国家`, `${site.name}延迟(ms)`);
   }
   if (mode !== 'fast') {
     headers.push('下载速度(MB/s)', '下载备注');
@@ -533,11 +680,15 @@ export function buildResultsCsv(results, sites = [], mode = 'fast') {
   const rows = [headers.map(escapeCsvField).join(',')];
   for (const r of Array.isArray(results) ? results : []) {
     const siteMap = getSiteResultMap(r);
+    const { regions, multiRegion } = summarizeResultRegions(r);
     const cols = [
       r.proxyName || '',
       r.proxyType || '',
       r.server || '',
       r.port || '',
+      r.exitIp || '',
+      regions.join('/'),
+      multiRegion ? '是' : '否',
       r.latencyMs > 0 ? String(r.latencyMs) : '0',
       r.jitterMs > 0 ? String(r.jitterMs) : '0',
       Number(r.packetLoss || 0).toFixed(1),
@@ -545,9 +696,9 @@ export function buildResultsCsv(results, sites = [], mode = 'fast') {
     for (const site of enabledSites) {
       const sr = siteMap.get(site.id);
       if (!sr) {
-        cols.push('未测', '');
+        cols.push('未测', '', '');
       } else {
-        cols.push(sr.detail || sr.status, sr.latency_ms > 0 ? String(sr.latency_ms) : '');
+        cols.push(sr.detail || sr.status, sr.region || '', sr.latency_ms > 0 ? String(sr.latency_ms) : '');
       }
     }
     if (mode !== 'fast') {

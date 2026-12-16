@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, clipboard, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, clipboard, safeStorage, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -448,6 +448,15 @@ ipcMain.handle('profiles:listLocal', async () => {
 
 ipcMain.handle('clipboard:writeText', (_event, text) => {
   clipboard.writeText(String(text || ''));
+  return true;
+});
+
+ipcMain.handle('shell:openExternal', async (_event, rawUrl) => {
+  const str = String(rawUrl || '').trim();
+  if (!/^https?:\/\//i.test(str)) {
+    return false;
+  }
+  await shell.openExternal(str);
   return true;
 });
 

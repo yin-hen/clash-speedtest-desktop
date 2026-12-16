@@ -19,6 +19,7 @@ import {
   mergeResultModes,
   mergeRetestResult,
   parseSseChunks,
+  pickRecommendedNode,
   sanitizeResultsForHistory,
   sortResultsList,
   summarizePreviewProxies,
@@ -340,6 +341,16 @@ test('classifyLatencyBadge and hasAnyReachableSignal separate baseline status fr
     text: '125ms',
     title: '',
   });
+  assert.deepEqual(classifyLatencyBadge({ latencyMs: 380, packetLoss: 0 }), {
+    tone: 'warn',
+    text: '380ms',
+    title: '',
+  });
+  assert.deepEqual(classifyLatencyBadge({ latencyMs: 850, packetLoss: 0 }), {
+    tone: 'slow',
+    text: '850ms',
+    title: '',
+  });
   const blockedBaseline = classifyLatencyBadge({ latencyMs: 0, packetLoss: 100, latencyStatusCode: 403, latencyError: 'HTTP 403 Forbidden' });
   assert.equal(blockedBaseline.tone, 'warn');
   assert.equal(blockedBaseline.text, '✕ 403');
@@ -436,4 +447,105 @@ test('mergeResultModes and mergeRetestResult preserve higher-tier transfer metri
   assert.equal(afterDownloadRetest.downloadMeasuredAt, 3000);
   assert.equal(afterDownloadRetest.uploadSpeed, 3 * 1024 * 1024);
   assert.equal(afterDownloadRetest.uploadMeasuredAt, 1000);
+});
+
+test('classifySiteBadge supports full, latency, and region display modes', () => {
+  const sample = { status: 'available', region: 'JP', latency_ms: 120 };
+  assert.equal(classifySiteBadge(sample, 'full').text, 'JP · 120ms');
+  assert.equal(classifySiteBadge(sample, 'latency').text, '120ms');
+  assert.equal(classifySiteBadge(sample, 'region').text, 'JP');
+
+  const blocked = { status: 'blocked', region: 'CN', status_code: 200 };
+  assert.equal(classifySiteBadge(blocked, 'full').text, 'CN · 200');
+  assert.equal(classifySiteBadge(blocked, 'latency').text, '200');
+  assert.equal(classifySiteBadge(blocked, 'region').text, 'CN');
+});
+
+test('sortResultsList sorts by region with empty regions last', () => {
+  const items = [
+    { proxyName: 'none', siteRegions: [] },
+    { proxyName: 'us-node', siteRegions: ['US'] },
+    { proxyName: 'jp-node', siteRegions: ['JP'] },
+  ];
+  const sorted = sortResultsList(items, 'region', 'asc');
+  assert.deepEqual(
+    sorted.map((x) => x.proxyName),
+    ['jp-node', 'us-node', 'none']
+  );
+});
+
+test('pickRecommendedNode prefers AI-unlocked lowest latency node and falls back to reachable node', () => {
+  const sites = [
+    { id: 'chatgpt', enabled: true },
+    { id: 'gemini', enabled: true },
+    { id: 'claude', enabled: true },
+  ];
+  const results = [
+    {
+      proxyName: 'fast-no-ai',
+      latencyMs: 50,
+      packetLoss: 0,
+      siteResults: [
+        { id: 'chatgpt', status: 'available' },
+        { id: 'gemini', status: 'blocked' },
+        { id: 'claude', status: 'available' },
+      ],
+    },
+    {
+      proxyName: 'ai-ok-slow',
+      latencyMs: 280,
+      packetLoss: 0,
+      siteResults: [
+        { id: 'chatgpt', status: 'available' },
+        { id: 'gemini', status: 'available' },
+        { id: 'claude', status: 'available' },
+      ],
+    },
+    {
+      proxyName: 'ai-ok-fast',
+      latencyMs: 130,
+      packetLoss: 0,
+      siteResults: [
+        { id: 'chatgpt', status: 'available' },
+        { id: 'gemini', status: 'available' },
+        { id: 'claude', status: 'available' },
+      ],
+    },
+  ];
+
+  const rec = pickRecommendedNode(results, sites);
+  assert.equal(rec.result.proxyName, 'ai-ok-fast');
+  assert.match(rec.reason, /AI 全解锁/);
+
+  const fallback = pickRecommendedNode(results, []);
+  assert.equal(fallback.result.proxyName, 'fast-no-ai');
+  assert.match(fallback.reason, /延迟最低/);
+});
+
+test('buildResultsCsv includes exitIp, regions, multiRegion, and per-site region columns', () => {
+  const csv = buildResultsCsv(
+    [
+      {
+        proxyName: 'JP-01',
+        proxyType: 'Vless',
+        server: '1.2.3.4',
+        port: '443',
+        exitIp: '54.150.73.59',
+        siteRegions: ['JP', 'SG'],
+        multiRegion: true,
+        latencyMs: 110,
+        jitterMs: 4,
+        packetLoss: 0,
+        siteResults: [{ id: 'chatgpt', detail: '可用', region: 'JP', latency_ms: 180 }],
+      },
+    ],
+    [{ id: 'chatgpt', name: 'ChatGPT' }],
+    'fast'
+  );
+  assert.ok(csv.includes('出口IP'));
+  assert.ok(csv.includes('识别国家'));
+  assert.ok(csv.includes('多国分流'));
+  assert.ok(csv.includes('54.150.73.59'));
+  assert.ok(csv.includes('JP/SG'));
+  assert.ok(csv.includes('ChatGPT国家'));
 });

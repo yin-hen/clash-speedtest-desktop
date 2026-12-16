@@ -18,9 +18,11 @@ import {
   matchesQuickFilter,
   mergeResultModes,
   parseSseChunks,
+  pickRecommendedNode,
   sanitizeResultsForHistory,
   sortResultsList,
   summarizePreviewProxies,
+  summarizeResultRegions,
   upsertResultItem,
 } from './state.js';
 
@@ -71,9 +73,17 @@ const appState = {
   expandedNames: new Set(),
   selectedNames: new Set(),
   quickFilter: 'all',
+  siteFilter: '',
+  regionFilter: '',
   searchText: '',
   sortBy: 'latency',
   sortDir: 'asc',
+  theme: 'auto',
+  cellDisplay: 'full',
+  configCollapsed: false,
+  pendingProxies: [],
+  lastCheckedIndex: -1,
+  recommendedNode: null,
   previewProxies: [],
   previewSelectedNames: new Set(),
   localProfiles: [],
@@ -85,13 +95,28 @@ const appState = {
 const dom = {
   topPanel: document.querySelector('.top-panel'),
   versionPill: document.getElementById('versionPill'),
+  toggleConfigAreaBtn: document.getElementById('toggleConfigAreaBtn'),
+  collapsibleConfigArea: document.getElementById('collapsibleConfigArea'),
+  themeToggleBtn: document.getElementById('themeToggleBtn'),
+  advancedModifiedDot: document.getElementById('advancedModifiedDot'),
+  resetAdvancedBtn: document.getElementById('resetAdvancedBtn'),
+  filterMatchCount: document.getElementById('filterMatchCount'),
+  rowContextMenu: document.getElementById('rowContextMenu'),
+  toastContainer: document.getElementById('toastContainer'),
+  configInputWrap: document.querySelector('.config-input-wrap'),
   configInput: document.getElementById('configInput'),
+  configFriendlyBadge: document.getElementById('configFriendlyBadge'),
   pickRecentBtn: document.getElementById('pickRecentBtn'),
   profilesDropdown: document.getElementById('profilesDropdown'),
   pickFileBtn: document.getElementById('pickFileBtn'),
   uaSelect: document.getElementById('uaSelect'),
   customUaInput: document.getElementById('customUaInput'),
+  modeSegmented: document.getElementById('modeSegmented'),
   modeSelect: document.getElementById('modeSelect'),
+  cellDisplaySegmented: document.getElementById('cellDisplaySegmented'),
+  recommendPill: document.getElementById('recommendPill'),
+  recommendText: document.getElementById('recommendText'),
+  copyRecommendBtn: document.getElementById('copyRecommendBtn'),
   siteChipsContainer: document.getElementById('siteChipsContainer'),
   openAddSiteBtn: document.getElementById('openAddSiteBtn'),
   fullModeHint: document.getElementById('fullModeHint'),
@@ -118,15 +143,11 @@ const dom = {
   stopBtn: document.getElementById('stopBtn'),
   progressFill: document.getElementById('progressFill'),
   progressText: document.getElementById('progressText'),
-  statTotalPill: document.getElementById('statTotalPill'),
-  statReachablePill: document.getElementById('statReachablePill'),
-  statAiPill: document.getElementById('statAiPill'),
-  statTotal: document.getElementById('statTotal'),
-  statReachable: document.getElementById('statReachable'),
-  statAiUnlocked: document.getElementById('statAiUnlocked'),
   statAvgLatency: document.getElementById('statAvgLatency'),
   statMaxDownload: document.getElementById('statMaxDownload'),
   quickFilterChips: document.getElementById('quickFilterChips'),
+  siteFilterSelect: document.getElementById('siteFilterSelect'),
+  regionFilterSelect: document.getElementById('regionFilterSelect'),
   searchInput: document.getElementById('searchInput'),
   selectionNotice: document.getElementById('selectionNotice'),
   selectionNoticeText: document.getElementById('selectionNoticeText'),
@@ -201,6 +222,50 @@ function hideBanner() {
   dom.bannerActionBtn.classList.add('hidden');
 }
 
+function showToast(message, type = 'default', durationMs = 2600) {
+  if (!dom.toastContainer || !message) return;
+  const item = createEl('div', `toast-item${type === 'ok' ? ' toast-ok' : ''}`, message);
+  dom.toastContainer.appendChild(item);
+  setTimeout(() => {
+    item.classList.add('toast-fade-out');
+    setTimeout(() => item.remove(), 220);
+  }, durationMs);
+}
+
+function updateWindowTitle() {
+  const base = 'Clash Speedtest Desktop';
+  if (appState.jobStatus === 'starting') {
+    document.title = `准备中... - ${base}`;
+  } else if (appState.jobStatus === 'running') {
+    const progress = appState.totalCount > 0 ? `[${appState.completedCount}/${appState.totalCount}] ` : '测速中 ';
+    document.title = `${progress}${base}`;
+  } else {
+    document.title = base;
+  }
+}
+
+function notifyTestCompleted() {
+  if (typeof Notification === 'undefined') return;
+  const stats = computeSummaryStats(appState.results, getDisplayedSites());
+  const rec = appState.recommendedNode?.result?.proxyName;
+  const body = rec
+    ? `共测 ${stats.total} 个节点，可达 ${stats.reachableCount} 个；推荐：${rec}`
+    : `共测 ${stats.total} 个节点，可达 ${stats.reachableCount} 个`;
+  try {
+    if (Notification.permission === 'granted') {
+      new Notification('Clash Speedtest 测速完成', { body });
+    } else if (Notification.permission === 'default') {
+      Notification.requestPermission().then((perm) => {
+        if (perm === 'granted') {
+          new Notification('Clash Speedtest 测速完成', { body });
+        }
+      }).catch(() => {});
+    }
+  } catch {
+    // Ignore unsupported notification environments.
+  }
+}
+
 function savePreferences() {
   try {
     localStorage.setItem(STORAGE_KEYS.SITES, JSON.stringify(appState.sites));
@@ -222,6 +287,9 @@ function savePreferences() {
         blockKeywords: dom.blockKeywordsInput.value,
         sortBy: appState.sortBy,
         sortDir: appState.sortDir,
+        theme: appState.theme,
+        cellDisplay: appState.cellDisplay,
+        configCollapsed: appState.configCollapsed,
         exportReachableOnly: Boolean(dom.exportReachableOnlyCheckbox?.checked),
         exportRename: Boolean(dom.exportRenameCheckbox?.checked),
         exportTemplate: dom.exportTemplateSelect?.value || 'proxies',
@@ -310,6 +378,10 @@ function saveRunToHistory() {
 
 function persistHistoryRuns() {
   const originalCount = appState.historyRuns.length;
+  if (originalCount === 0) {
+    localStorage.removeItem(STORAGE_KEYS.HISTORY);
+    return;
+  }
   let runs = [...appState.historyRuns];
   while (runs.length > 0) {
     try {
@@ -384,6 +456,15 @@ async function loadSavedPreferences(defaultSites, defaultServerUrl) {
       if (cfg.blockKeywords) dom.blockKeywordsInput.value = cfg.blockKeywords;
       if (cfg.sortBy) appState.sortBy = cfg.sortBy;
       if (cfg.sortDir === 'asc' || cfg.sortDir === 'desc') appState.sortDir = cfg.sortDir;
+      if (cfg.theme === 'auto' || cfg.theme === 'light' || cfg.theme === 'dark') {
+        appState.theme = cfg.theme;
+      }
+      if (cfg.cellDisplay === 'full' || cfg.cellDisplay === 'latency' || cfg.cellDisplay === 'region') {
+        appState.cellDisplay = cfg.cellDisplay;
+      }
+      if (typeof cfg.configCollapsed === 'boolean') {
+        appState.configCollapsed = cfg.configCollapsed;
+      }
       if (typeof cfg.exportReachableOnly === 'boolean' && dom.exportReachableOnlyCheckbox) {
         dom.exportReachableOnlyCheckbox.checked = cfg.exportReachableOnly;
       }
@@ -440,9 +521,119 @@ async function loadSavedPreferences(defaultSites, defaultServerUrl) {
   if (!dom.uploadUrlInput.value) {
     dom.uploadUrlInput.value = appState.defaultUploadUrl;
   }
+  applyTheme(appState.theme);
+  syncConfigAreaCollapse();
+  syncModeSegmented();
+  syncCellDisplaySegmented();
   syncUaInputVisibility();
   syncModeHints();
   syncExportModalHints();
+  syncConfigFriendlyLabel();
+  syncAdvancedModifiedIndicator();
+}
+
+function syncConfigAreaCollapse() {
+  if (!dom.collapsibleConfigArea || !dom.toggleConfigAreaBtn) return;
+  dom.collapsibleConfigArea.classList.toggle('collapsed', appState.configCollapsed);
+  dom.toggleConfigAreaBtn.textContent = appState.configCollapsed ? '展开配置 ▾' : '收起配置 ▴';
+}
+
+function isAdvancedModified() {
+  const defaultServer = appState.defaultServerUrl || '';
+  const defaultUpload = appState.defaultUploadUrl || CLOUDFLARE_UPLOAD_URL;
+  return (
+    String(dom.nodeConcurrentInput.value) !== '6' ||
+    String(dom.latencyTimeoutInput.value) !== '2' ||
+    String(dom.timeoutInput.value) !== '5' ||
+    String(dom.uploadTimeoutInput.value) !== '15' ||
+    String(dom.downloadSizeInput.value) !== '20' ||
+    String(dom.uploadSizeInput.value) !== '10' ||
+    (dom.filterRegexInput.value || '.+') !== '.+' ||
+    Boolean((dom.blockKeywordsInput.value || '').trim()) ||
+    (defaultServer && dom.serverUrlInput.value !== defaultServer) ||
+    (defaultUpload && dom.uploadUrlInput.value !== defaultUpload)
+  );
+}
+
+function syncAdvancedModifiedIndicator() {
+  if (!dom.advancedModifiedDot) return;
+  dom.advancedModifiedDot.classList.toggle('hidden', !isAdvancedModified());
+}
+
+function resetAdvancedDefaults() {
+  dom.nodeConcurrentInput.value = '6';
+  dom.latencyTimeoutInput.value = '2';
+  dom.timeoutInput.value = '5';
+  dom.uploadTimeoutInput.value = '15';
+  dom.downloadSizeInput.value = '20';
+  dom.uploadSizeInput.value = '10';
+  dom.filterRegexInput.value = '.+';
+  dom.blockKeywordsInput.value = '';
+  dom.serverUrlInput.value = appState.defaultServerUrl || '';
+  dom.uploadUrlInput.value = appState.defaultUploadUrl || CLOUDFLARE_UPLOAD_URL;
+  syncAdvancedModifiedIndicator();
+  savePreferences();
+  showToast('已恢复全部高级参数为默认值', 'ok');
+}
+
+function applyTheme(theme) {
+  const valid = theme === 'light' || theme === 'dark' ? theme : 'auto';
+  appState.theme = valid;
+  if (valid === 'auto') {
+    delete document.documentElement.dataset.theme;
+  } else {
+    document.documentElement.dataset.theme = valid;
+  }
+  if (dom.themeToggleBtn) {
+    const labelMap = { auto: '主题: 自动', light: '主题: 浅色', dark: '主题: 深色' };
+    dom.themeToggleBtn.textContent = labelMap[valid];
+  }
+}
+
+function syncModeSegmented() {
+  const mode = dom.modeSelect.value || 'fast';
+  if (!dom.modeSegmented) return;
+  for (const btn of dom.modeSegmented.querySelectorAll('.seg-btn')) {
+    btn.classList.toggle('active', btn.dataset.mode === mode);
+  }
+}
+
+function syncCellDisplaySegmented() {
+  if (!dom.cellDisplaySegmented) return;
+  for (const btn of dom.cellDisplaySegmented.querySelectorAll('.seg-btn')) {
+    btn.classList.toggle('active', btn.dataset.display === appState.cellDisplay);
+  }
+}
+
+function resolveFriendlyConfigName(rawValue) {
+  const value = String(rawValue || '').trim();
+  if (!value) return '';
+  const matchedProfile = (appState.localProfiles || []).find(
+    (p) => p && p.filePath && p.filePath.toLowerCase() === value.toLowerCase()
+  );
+  if (matchedProfile) {
+    return `${matchedProfile.source} · ${matchedProfile.name}`;
+  }
+  if (value.length > 42 && (value.includes('\\') || value.includes('/'))) {
+    return maskConfigSourceLabel(value);
+  }
+  return '';
+}
+
+function syncConfigFriendlyLabel() {
+  if (!dom.configFriendlyBadge || !dom.configInputWrap) return;
+  const raw = String(dom.configInput.value || '').trim();
+  const isFocused = document.activeElement === dom.configInput;
+  const friendly = resolveFriendlyConfigName(raw);
+  if (friendly && !isFocused) {
+    dom.configFriendlyBadge.textContent = friendly;
+    dom.configFriendlyBadge.title = `${raw}\n（点击编辑原始路径）`;
+    dom.configFriendlyBadge.classList.remove('hidden');
+    dom.configInputWrap.classList.add('has-friendly');
+  } else {
+    dom.configFriendlyBadge.classList.add('hidden');
+    dom.configInputWrap.classList.remove('has-friendly');
+  }
 }
 
 function syncModeHints() {
@@ -498,9 +689,33 @@ async function apiRequest(path, options = {}) {
   return data;
 }
 
+const STREAMING_SITE_IDS = new Set(['netflix', 'youtube', 'disney', 'tiktok', 'primevideo']);
+let streamingMenuOpen = false;
+
+document.addEventListener('click', (e) => {
+  if (!streamingMenuOpen) return;
+  const wrap = document.getElementById('streamingSitesWrap');
+  if (wrap && !wrap.contains(e.target)) {
+    streamingMenuOpen = false;
+    const menu = wrap.querySelector('.streaming-dropdown');
+    if (menu) menu.classList.add('hidden');
+  }
+});
+
 function renderSiteChips() {
   dom.siteChipsContainer.innerHTML = '';
+
+  const mainSites = [];
+  const streamingSites = [];
   for (const site of appState.sites) {
+    if (site.builtin && STREAMING_SITE_IDS.has(site.id)) {
+      streamingSites.push(site);
+    } else {
+      mainSites.push(site);
+    }
+  }
+
+  for (const site of mainSites) {
     const label = createEl('label', `site-chip${site.enabled ? ' active' : ''}`);
     label.title = site.url;
 
@@ -526,8 +741,8 @@ function renderSiteChips() {
         e.preventDefault();
         e.stopPropagation();
         appState.sites = appState.sites.filter((s) => s.id !== site.id);
-        if (appState.quickFilter === `site:${site.id}`) {
-          appState.quickFilter = 'all';
+        if (appState.siteFilter === `site:${site.id}`) {
+          appState.siteFilter = '';
         }
         savePreferences();
         renderSiteChips();
@@ -538,6 +753,45 @@ function renderSiteChips() {
 
     dom.siteChipsContainer.appendChild(label);
   }
+
+  if (streamingSites.length > 0) {
+    const enabledCount = streamingSites.filter((s) => s.enabled).length;
+    const wrap = createEl('div', 'config-menu-wrap');
+    wrap.id = 'streamingSitesWrap';
+
+    const toggleBtn = createEl(
+      'button',
+      `btn btn-sm streaming-toggle-btn${enabledCount > 0 ? ' has-active' : ''}`,
+      enabledCount > 0 ? `流媒体 (${enabledCount}) ▾` : '流媒体 ▾'
+    );
+    toggleBtn.type = 'button';
+    toggleBtn.title = '选择要检测的流媒体平台（Netflix / YouTube / Disney+ / TikTok / Prime Video）';
+    toggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      streamingMenuOpen = !streamingMenuOpen;
+      menu.classList.toggle('hidden', !streamingMenuOpen);
+    });
+
+    const menu = createEl('div', `config-dropdown streaming-dropdown${streamingMenuOpen ? '' : ' hidden'}`);
+    for (const site of streamingSites) {
+      const row = createEl('label', 'streaming-option');
+      row.title = site.url;
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = Boolean(site.enabled);
+      cb.addEventListener('change', () => {
+        site.enabled = cb.checked;
+        savePreferences();
+        renderSiteChips();
+        renderQuickFilterChips();
+      });
+      row.append(cb, createEl('span', '', site.name));
+      menu.appendChild(row);
+    }
+
+    wrap.append(toggleBtn, menu);
+    dom.siteChipsContainer.appendChild(wrap);
+  }
 }
 
 function renderQuickFilterChips() {
@@ -545,15 +799,14 @@ function renderQuickFilterChips() {
     ? appState.activeSitesForResults
     : appState.sites.filter((s) => s.enabled);
 
+  const stats = computeSummaryStats(appState.results, activeSites);
+  const hasResults = appState.results.length > 0;
   const items = [
-    { key: 'all', label: '全部节点' },
-    { key: 'reachable', label: '基准可达' },
-    { key: 'transfer_ok', label: '测速正常' },
-    { key: 'ai_all', label: 'AI 全解锁' },
+    { key: 'all', label: '全部', count: hasResults ? stats.total : null },
+    { key: 'reachable', label: '基准可达', count: hasResults ? stats.reachableCount : null },
+    { key: 'ai_all', label: 'AI 全解锁', count: hasResults && stats.hasAiSites ? stats.aiUnlockedCount : null },
+    { key: 'multi_region', label: '多国分流', count: hasResults ? stats.multiRegionCount : null },
   ];
-  for (const site of activeSites) {
-    items.push({ key: `site:${site.id}`, label: `${site.name} 可用` });
-  }
 
   dom.quickFilterChips.innerHTML = '';
   for (const item of items) {
@@ -562,14 +815,64 @@ function renderQuickFilterChips() {
       `filter-chip${appState.quickFilter === item.key ? ' active' : ''}`,
       item.label
     );
+    if (item.count !== null) {
+      btn.appendChild(createEl('span', 'chip-count', String(item.count)));
+    }
     btn.type = 'button';
     btn.addEventListener('click', () => {
       appState.quickFilter = item.key;
       renderQuickFilterChips();
+      renderTableHead();
       renderTableBody();
       updateActionButtons();
     });
     dom.quickFilterChips.appendChild(btn);
+  }
+
+  // 站点筛选下拉框（替代冗长的站点按钮列表）
+  if (dom.siteFilterSelect) {
+    const prevSite = appState.siteFilter;
+    dom.siteFilterSelect.innerHTML = '';
+    const allOpt = createEl('option', '', '站点: 全部');
+    allOpt.value = '';
+    dom.siteFilterSelect.appendChild(allOpt);
+
+    const transferOpt = createEl('option', '', '测速正常');
+    transferOpt.value = 'transfer_ok';
+    dom.siteFilterSelect.appendChild(transferOpt);
+
+    let hasPrev = prevSite === '' || prevSite === 'transfer_ok';
+    for (const site of activeSites) {
+      const val = `site:${site.id}`;
+      const opt = createEl('option', '', `${site.name} 可用`);
+      opt.value = val;
+      dom.siteFilterSelect.appendChild(opt);
+      if (val === prevSite) hasPrev = true;
+    }
+    appState.siteFilter = hasPrev ? prevSite : '';
+    dom.siteFilterSelect.value = appState.siteFilter;
+  }
+
+  // 识别国家筛选下拉框（根据当前结果动态生成）
+  if (dom.regionFilterSelect) {
+    const prevRegion = appState.regionFilter;
+    const regionSet = new Set();
+    for (const r of appState.results) {
+      const { regions } = summarizeResultRegions(r);
+      for (const code of regions) regionSet.add(code);
+    }
+    const sortedRegions = Array.from(regionSet).sort();
+    dom.regionFilterSelect.innerHTML = '';
+    const allRegOpt = createEl('option', '', '国家: 全部');
+    allRegOpt.value = '';
+    dom.regionFilterSelect.appendChild(allRegOpt);
+    for (const code of sortedRegions) {
+      const opt = createEl('option', '', `国家: ${code}`);
+      opt.value = code;
+      dom.regionFilterSelect.appendChild(opt);
+    }
+    appState.regionFilter = sortedRegions.includes(prevRegion) ? prevRegion : '';
+    dom.regionFilterSelect.value = appState.regionFilter;
   }
 }
 
@@ -585,10 +888,10 @@ function renderTableHead() {
   const mode = appState.mode;
   const tr = document.createElement('tr');
 
-  const checkTh = createEl('th', 'col-check');
+  const checkTh = createEl('th', 'col-check sticky-col');
   const selectAllCb = document.createElement('input');
   selectAllCb.type = 'checkbox';
-  selectAllCb.title = '全选当前列表节点';
+  selectAllCb.title = '全选当前列表节点 (Ctrl+A)';
   selectAllCb.setAttribute('aria-label', '全选当前筛选结果');
   const visible = getFilteredSortedResults();
   selectAllCb.checked = visible.length > 0 && visible.every((r) => appState.selectedNames.has(r.proxyName));
@@ -606,11 +909,20 @@ function renderTableHead() {
   checkTh.appendChild(selectAllCb);
   tr.appendChild(checkTh);
 
-  tr.appendChild(createEl('th', 'col-expand', ''));
-  tr.appendChild(createEl('th', 'col-index', '#'));
-  tr.appendChild(buildSortHeader('节点名称', 'name'));
+  tr.appendChild(createEl('th', 'col-expand sticky-col', ''));
+  tr.appendChild(createEl('th', 'col-index sticky-col', '#'));
+  const nameTh = buildSortHeader('节点名称', 'name');
+  nameTh.classList.add('col-name', 'sticky-col');
+  tr.appendChild(nameTh);
   tr.appendChild(createEl('th', '', '协议'));
   tr.appendChild(buildSortHeader('基准延迟', 'latency'));
+
+  const regionTh = buildSortHeader('识别国家', 'region');
+  const infoTip = createEl('span', 'th-info-tip', 'i');
+  infoTip.title = '按单节点直连测试，可能和 Clash Verge 规则模式的结果不同';
+  infoTip.addEventListener('click', (e) => e.stopPropagation());
+  regionTh.appendChild(infoTip);
+  tr.appendChild(regionTh);
 
   for (const site of sites) {
     tr.appendChild(buildSortHeader(site.name, `site:${site.id}`));
@@ -656,30 +968,164 @@ function toggleSort(sortKey) {
 
 function getFilteredSortedResults() {
   const filtered = appState.results.filter((r) =>
-    matchesQuickFilter(r, appState.quickFilter, appState.searchText, appState.mode)
+    matchesQuickFilter(
+      r,
+      appState.quickFilter,
+      appState.searchText,
+      appState.mode,
+      appState.siteFilter,
+      appState.regionFilter
+    )
   );
+  // 测速进行中保持完成顺序，避免行位置频繁跳动；测完后再按所选排序规则排列
+  if (appState.jobStatus === 'running' || appState.jobStatus === 'starting') {
+    return filtered;
+  }
   return sortResultsList(filtered, appState.sortBy, appState.sortDir);
+}
+
+function resetAllFilters() {
+  appState.quickFilter = 'all';
+  appState.siteFilter = '';
+  appState.regionFilter = '';
+  appState.searchText = '';
+  if (dom.searchInput) dom.searchInput.value = '';
+  renderQuickFilterChips();
+  renderTableHead();
+  renderTableBody();
+  updateActionButtons();
+}
+
+function closeRowContextMenu() {
+  if (dom.rowContextMenu) {
+    dom.rowContextMenu.classList.add('hidden');
+    dom.rowContextMenu.innerHTML = '';
+  }
+}
+
+function openRowContextMenu(e, result) {
+  if (!dom.rowContextMenu || !result) return;
+  e.preventDefault();
+  e.stopPropagation();
+
+  const { regions } = summarizeResultRegions(result);
+  const firstRegion = regions[0] || '';
+  const isExpanded = appState.expandedNames.has(result.proxyName);
+  const canRetest = canStartNewJob(appState.jobStatus) && Boolean(appState.backendUrl);
+
+  dom.rowContextMenu.innerHTML = '';
+  const addItem = (label, onClick, disabled = false) => {
+    const btn = createEl('button', 'context-menu-item', label);
+    btn.type = 'button';
+    btn.disabled = disabled;
+    btn.addEventListener('click', () => {
+      closeRowContextMenu();
+      onClick();
+    });
+    dom.rowContextMenu.appendChild(btn);
+  };
+
+  addItem('复制节点名', async () => {
+    await window.desktopAPI.copyText(result.proxyName);
+    showToast(`已复制节点名: ${result.proxyName}`, 'ok');
+  });
+  addItem(
+    result.exitIp ? `复制出口 IP (${result.exitIp})` : '复制出口 IP（无）',
+    async () => {
+      await window.desktopAPI.copyText(result.exitIp);
+      showToast(`已复制出口 IP: ${result.exitIp}`, 'ok');
+    },
+    !result.exitIp
+  );
+  addItem(
+    '在 ipfinal 查看出口 IP ↗',
+    () => {
+      const target = `https://ipfinal.com/${encodeURIComponent(result.exitIp)}`;
+      window.desktopAPI?.openExternalUrl?.(target);
+    },
+    !result.exitIp
+  );
+
+  dom.rowContextMenu.appendChild(createEl('div', 'context-menu-sep'));
+
+  addItem(
+    '复测此节点',
+    () => void handleStartTest({ targetNames: [result.proxyName], isRetest: true }),
+    !canRetest
+  );
+  addItem(
+    firstRegion ? `仅看同国家 (${firstRegion})` : '仅看同国家（无）',
+    () => {
+      appState.regionFilter = firstRegion;
+      renderQuickFilterChips();
+      renderTableHead();
+      renderTableBody();
+      updateActionButtons();
+    },
+    !firstRegion
+  );
+  addItem(isExpanded ? '收起详情' : '展开详情', () => {
+    if (appState.expandedNames.has(result.proxyName)) {
+      appState.expandedNames.delete(result.proxyName);
+    } else {
+      appState.expandedNames.add(result.proxyName);
+    }
+    renderTableBody();
+  });
+
+  dom.rowContextMenu.classList.remove('hidden');
+  const rect = dom.rowContextMenu.getBoundingClientRect();
+  const x = Math.min(e.clientX, window.innerWidth - rect.width - 10);
+  const y = Math.min(e.clientY, window.innerHeight - rect.height - 10);
+  dom.rowContextMenu.style.left = `${Math.max(8, x)}px`;
+  dom.rowContextMenu.style.top = `${Math.max(8, y)}px`;
+}
+
+function syncFilterIndicators(visibleCount) {
+  const hasSite = Boolean(appState.siteFilter);
+  const hasRegion = Boolean(appState.regionFilter);
+  const hasSearch = Boolean((appState.searchText || '').trim());
+  const hasAnyFilter = appState.quickFilter !== 'all' || hasSite || hasRegion || hasSearch;
+
+  dom.siteFilterSelect?.classList.toggle('filter-active', hasSite);
+  dom.regionFilterSelect?.classList.toggle('filter-active', hasRegion);
+  dom.searchInput?.classList.toggle('filter-active', hasSearch);
+
+  if (dom.filterMatchCount) {
+    if (hasAnyFilter && appState.results.length > 0) {
+      dom.filterMatchCount.textContent = `显示 ${visibleCount} / ${appState.results.length}`;
+      dom.filterMatchCount.classList.remove('hidden');
+    } else {
+      dom.filterMatchCount.classList.add('hidden');
+    }
+  }
 }
 
 function renderTableBody() {
   const sites = getDisplayedSites();
   const mode = appState.mode;
   const list = getFilteredSortedResults();
+  syncFilterIndicators(list.length);
+  const isBusy = appState.jobStatus === 'running' || appState.jobStatus === 'starting';
+  const completedSet = new Set(appState.results.map((r) => r.proxyName));
+  const pendingList =
+    isBusy && !appState.isRetest && Array.isArray(appState.pendingProxies)
+      ? appState.pendingProxies.filter((p) => p && !completedSet.has(p.name))
+      : [];
 
-  if (appState.results.length === 0) {
+  if (appState.results.length === 0 && pendingList.length === 0) {
     dom.tableBody.innerHTML = '';
     dom.emptyState.classList.remove('hidden');
     return;
   }
 
   dom.emptyState.classList.add('hidden');
-  const colSpan = 6 + sites.length + (mode !== 'fast' ? 1 : 0) + (mode === 'full' ? 1 : 0);
+  const colSpan = 7 + sites.length + (mode !== 'fast' ? 1 : 0) + (mode === 'full' ? 1 : 0);
   const frag = document.createDocumentFragment();
 
   list.forEach((result, idx) => {
     const isExpanded = appState.expandedNames.has(result.proxyName);
     const tr = createEl('tr', `node-row${isExpanded ? ' expanded' : ''}`);
-    tr.tabIndex = 0;
     tr.setAttribute('aria-expanded', String(isExpanded));
 
     const toggleExpand = () => {
@@ -691,39 +1137,90 @@ function renderTableBody() {
       renderTableBody();
     };
 
-    tr.addEventListener('click', toggleExpand);
-    tr.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        toggleExpand();
-      }
-    });
-
-    // Checkbox cell
-    const checkTd = createEl('td', 'col-check');
+    // Checkbox cell (支持 Shift 连选)
+    const checkTd = createEl('td', 'col-check sticky-col');
     const cb = document.createElement('input');
     cb.type = 'checkbox';
     cb.checked = appState.selectedNames.has(result.proxyName);
     cb.setAttribute('aria-label', `选择节点 ${result.proxyName}`);
-    cb.addEventListener('click', (e) => e.stopPropagation());
-    cb.addEventListener('change', () => {
-      if (cb.checked) {
-        appState.selectedNames.add(result.proxyName);
+    cb.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const targetChecked = cb.checked;
+      if (e.shiftKey && appState.lastCheckedIndex >= 0 && appState.lastCheckedIndex < list.length) {
+        const start = Math.min(appState.lastCheckedIndex, idx);
+        const end = Math.max(appState.lastCheckedIndex, idx);
+        for (let i = start; i <= end; i++) {
+          if (targetChecked) {
+            appState.selectedNames.add(list[i].proxyName);
+          } else {
+            appState.selectedNames.delete(list[i].proxyName);
+          }
+        }
+        renderTableBody();
       } else {
-        appState.selectedNames.delete(result.proxyName);
+        if (targetChecked) {
+          appState.selectedNames.add(result.proxyName);
+        } else {
+          appState.selectedNames.delete(result.proxyName);
+        }
       }
+      appState.lastCheckedIndex = idx;
       updateActionButtons();
       renderTableHead();
     });
     checkTd.appendChild(cb);
     tr.appendChild(checkTd);
 
-    // Expand indicator
-    tr.appendChild(createEl('td', 'col-expand', isExpanded ? '▾' : '▸'));
-    tr.appendChild(createEl('td', 'col-index', `${idx + 1}`));
+    // Expand indicator (仅点 ▸ 或节点名展开)
+    const expandTd = createEl('td', 'col-expand sticky-col', isExpanded ? '▾' : '▸');
+    expandTd.title = isExpanded ? '收起详情' : '展开详情';
+    expandTd.tabIndex = 0;
+    expandTd.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleExpand();
+    });
+    expandTd.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleExpand();
+      }
+    });
+    tr.appendChild(expandTd);
 
-    const nameTd = createEl('td', 'node-name-cell', result.proxyName);
-    nameTd.title = result.proxyName;
+    tr.addEventListener('contextmenu', (e) => openRowContextMenu(e, result));
+
+    tr.appendChild(createEl('td', 'col-index sticky-col', `${idx + 1}`));
+
+    const nameTd = createEl('td', 'node-name-cell col-name sticky-col');
+    nameTd.title = `${result.proxyName}（点击展开详情，右键更多操作）`;
+    const nameWrap = createEl('div', 'node-name-wrap');
+    const nameText = createEl('span', 'node-name-text', result.proxyName);
+    nameWrap.appendChild(nameText);
+
+    const hoverActions = createEl('span', 'row-hover-actions');
+    const quickCopyBtn = createEl('button', 'row-icon-btn', '复制');
+    quickCopyBtn.type = 'button';
+    quickCopyBtn.title = '复制节点名';
+    quickCopyBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await window.desktopAPI.copyText(result.proxyName);
+      showToast(`已复制: ${result.proxyName}`, 'ok');
+    });
+    const quickRetestBtn = createEl('button', 'row-icon-btn', '复测');
+    quickRetestBtn.type = 'button';
+    quickRetestBtn.title = '单独复测此节点';
+    quickRetestBtn.disabled = !canStartNewJob(appState.jobStatus) || !appState.backendUrl;
+    quickRetestBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      void handleStartTest({ targetNames: [result.proxyName], isRetest: true });
+    });
+    hoverActions.append(quickCopyBtn, quickRetestBtn);
+    nameWrap.appendChild(hoverActions);
+    nameTd.appendChild(nameWrap);
+    nameTd.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleExpand();
+    });
     tr.appendChild(nameTd);
 
     const typeTd = document.createElement('td');
@@ -739,15 +1236,35 @@ function renderTableBody() {
     latencyTd.appendChild(latencyBadge);
     tr.appendChild(latencyTd);
 
+    // Region summary column
+    const regionTd = createEl('td', 'region-cell');
+    const { regions, multiRegion } = summarizeResultRegions(result);
+    if (regions.length > 0) {
+      const regBadge = createEl(
+        'span',
+        `site-badge ${multiRegion ? 'tone-multi' : 'tone-region'}`,
+        multiRegion ? `${regions.join('/')} 分流` : regions[0]
+      );
+      regBadge.title = multiRegion
+        ? `各平台识别国家不一致: ${regions.join(' / ')}`
+        : `识别国家: ${regions[0]}`;
+      regionTd.appendChild(regBadge);
+    } else {
+      regionTd.appendChild(createEl('span', 'site-badge tone-neutral', '—'));
+    }
+    tr.appendChild(regionTd);
+
     // Site check columns
     const siteMap = getSiteResultMap(result);
     for (const site of sites) {
       const td = document.createElement('td');
       const siteRes = siteMap.get(site.id);
-      const badge = classifySiteBadge(siteRes);
+      const badge = classifySiteBadge(siteRes, appState.cellDisplay);
       const badgeEl = createEl('span', `site-badge tone-${badge.tone}`, `${badge.symbol} ${badge.text}`);
       if (siteRes) {
-        badgeEl.title = `${site.name}: ${siteRes.detail}${siteRes.error ? ' - ' + siteRes.error : ''}`;
+        const regText = siteRes.region ? `[${siteRes.region}] ` : '';
+        const latText = siteRes.latency_ms > 0 ? ` · ${siteRes.latency_ms}ms` : '';
+        badgeEl.title = `${site.name}: ${regText}${siteRes.detail}${latText}${siteRes.error ? ' - ' + siteRes.error : ''}`;
       }
       td.appendChild(badgeEl);
       tr.appendChild(td);
@@ -768,10 +1285,55 @@ function renderTableBody() {
     }
   });
 
-  if (list.length === 0) {
+  // 测速进行中：展示尚未完成的排队中/测试中节点
+  if (pendingList.length > 0 && appState.quickFilter === 'all' && !appState.siteFilter && !appState.regionFilter) {
+    const query = (appState.searchText || '').trim().toLowerCase();
+    const concurrency = Math.max(1, Number(dom.nodeConcurrentInput?.value) || 6);
+    const visiblePending = query
+      ? pendingList.filter((p) =>
+          `${p.name || ''} ${p.type || ''} ${p.server || ''}`.toLowerCase().includes(query)
+        )
+      : pendingList;
+
+    visiblePending.forEach((p, pIdx) => {
+      const tr = createEl('tr', 'node-row pending-row');
+      tr.appendChild(createEl('td', 'col-check sticky-col', ''));
+      tr.appendChild(createEl('td', 'col-expand sticky-col', '·'));
+      tr.appendChild(createEl('td', 'col-index sticky-col', `${list.length + pIdx + 1}`));
+      const nameTd = createEl('td', 'node-name-cell col-name sticky-col', p.name);
+      nameTd.title = p.name;
+      tr.appendChild(nameTd);
+
+      const typeTd = document.createElement('td');
+      typeTd.appendChild(createEl('span', 'proto-badge', p.type || 'Proxy'));
+      tr.appendChild(typeTd);
+
+      const statusTd = document.createElement('td');
+      statusTd.colSpan = Math.max(1, colSpan - 5);
+      const isTestingNow = pIdx < concurrency;
+      statusTd.appendChild(
+        createEl(
+          'span',
+          `site-badge ${isTestingNow ? 'tone-testing' : 'tone-neutral'}`,
+          isTestingNow ? '测试中...' : '排队中'
+        )
+      );
+      tr.appendChild(statusTd);
+      frag.appendChild(tr);
+    });
+  }
+
+  if (list.length === 0 && pendingList.length === 0) {
     const emptyRow = document.createElement('tr');
-    const td = createEl('td', 'empty-filter-cell', '当前筛选条件下没有匹配的节点');
+    const td = createEl('td', 'empty-filter-cell');
     td.colSpan = colSpan;
+    const wrap = createEl('div', 'empty-filter-wrap');
+    wrap.appendChild(createEl('span', '', '当前筛选条件下没有匹配的节点'));
+    const clearBtn = createEl('button', 'btn btn-sm', '清除所有筛选');
+    clearBtn.type = 'button';
+    clearBtn.addEventListener('click', resetAllFilters);
+    wrap.appendChild(clearBtn);
+    td.appendChild(wrap);
     emptyRow.appendChild(td);
     frag.appendChild(emptyRow);
   }
@@ -787,43 +1349,89 @@ function buildDetailRow(result, colSpan) {
 
   const layout = createEl('div', 'detail-layout');
 
-  // 1. Multi-site detailed cards
-  if (Array.isArray(result.siteResults) && result.siteResults.length > 0) {
-    layout.appendChild(createEl('h4', 'detail-section-title', '站点连通性与 AI 解锁详情'));
-    const grid = createEl('div', 'site-detail-grid');
+  // 1. 出口 IP 与分流归属（优先展示，最实用）
+  const { regions: detailRegions, multiRegion: detailMulti } = summarizeResultRegions(result);
+  if (result.exitIp || detailRegions.length > 0) {
+    layout.appendChild(createEl('h4', 'detail-section-title', '出口 IP 与分流归属'));
+    const ipGrid = createEl('div', 'metrics-detail-grid');
 
-    for (const site of result.siteResults) {
-      const card = createEl('div', 'site-detail-card');
-      const head = createEl('div', 'site-detail-head');
-      head.appendChild(createEl('span', 'site-detail-name', site.name));
-
-      const badge = classifySiteBadge(site);
-      const statusText =
-        site.status === 'available' ? '可用' : site.status === 'blocked' ? '受限 / 拦截' : '失败';
-      head.appendChild(createEl('span', `site-badge tone-${badge.tone}`, `${badge.symbol} ${statusText}`));
-      card.appendChild(head);
-
-      const urlEl = createEl('div', 'site-detail-url', site.url);
-      urlEl.title = site.url;
-      card.appendChild(urlEl);
-
-      const meta = createEl('div', 'site-detail-meta');
-      meta.appendChild(createEl('span', '', site.detail || '—'));
-      meta.appendChild(
-        createEl('span', 'mono-metric', site.latency_ms > 0 ? `${site.latency_ms}ms` : '—')
-      );
-      card.appendChild(meta);
-
-      if (site.error) {
-        card.appendChild(createEl('div', 'error-inline', site.error));
-      }
-
-      grid.appendChild(card);
+    const exitIpCard = createEl('div', 'metric-detail-item');
+    exitIpCard.appendChild(createEl('span', 'metric-detail-label', '真实出口 IP'));
+    const ipValRow = createEl('div', 'exit-ip-actions');
+    ipValRow.appendChild(createEl('span', 'metric-detail-value mono-metric', result.exitIp || '—'));
+    if (result.exitIp) {
+      const ipfinalBtn = createEl('button', 'link-pill-btn', 'ipfinal ↗');
+      ipfinalBtn.type = 'button';
+      ipfinalBtn.title = `在浏览器中查看 https://ipfinal.com/${result.exitIp}`;
+      ipfinalBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const target = `https://ipfinal.com/${encodeURIComponent(result.exitIp)}`;
+        if (window.desktopAPI && typeof window.desktopAPI.openExternalUrl === 'function') {
+          window.desktopAPI.openExternalUrl(target);
+        }
+      });
+      ipValRow.appendChild(ipfinalBtn);
     }
-    layout.appendChild(grid);
+    exitIpCard.appendChild(ipValRow);
+    ipGrid.appendChild(exitIpCard);
+
+    const regItem = createEl('div', 'metric-detail-item');
+    regItem.appendChild(createEl('span', 'metric-detail-label', '识别国家汇总'));
+    regItem.appendChild(
+      createEl(
+        'span',
+        'metric-detail-value',
+        detailRegions.length > 0 ? `${detailRegions.join(' / ')}${detailMulti ? '（多国分流）' : '（一致）'}` : '—'
+      )
+    );
+    ipGrid.appendChild(regItem);
+    layout.appendChild(ipGrid);
   }
 
-  // 2. Network & Speed metrics
+  // 2. 节点信息与快捷操作（含单节点复测）
+  const footer = createEl('div', 'detail-footer');
+  const testedMeta = result.lastTestedAt
+    ? ` · 更新于 ${new Date(result.lastTestedAt).toLocaleTimeString()} (${result.lastTestedMode || appState.mode})`
+    : '';
+  const endpointText = `节点地址: ${result.server || '未知'}${result.port ? ':' + result.port : ''} · 协议: ${result.proxyType}${testedMeta}`;
+  footer.appendChild(createEl('span', 'mono-metric', endpointText));
+
+  const actions = createEl('div', 'detail-actions');
+  const retestOneBtn = createEl('button', 'btn btn-sm', '复测此节点');
+  retestOneBtn.type = 'button';
+  retestOneBtn.disabled = !canStartNewJob(appState.jobStatus) || !appState.backendUrl;
+  retestOneBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    void handleStartTest({ targetNames: [result.proxyName], isRetest: true });
+  });
+
+  const copyNameBtn = createEl('button', 'btn btn-sm', '复制节点名');
+  copyNameBtn.type = 'button';
+  copyNameBtn.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    await window.desktopAPI.copyText(result.proxyName);
+    copyNameBtn.textContent = '已复制';
+    setTimeout(() => {
+      copyNameBtn.textContent = '复制节点名';
+    }, 1200);
+  });
+
+  const copyConfigBtn = createEl('button', 'btn btn-sm', '复制节点配置 JSON');
+  copyConfigBtn.type = 'button';
+  copyConfigBtn.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    await window.desktopAPI.copyText(JSON.stringify(result.proxyConfig || {}, null, 2));
+    copyConfigBtn.textContent = '已复制';
+    setTimeout(() => {
+      copyConfigBtn.textContent = '复制节点配置 JSON';
+    }, 1200);
+  });
+
+  actions.append(retestOneBtn, copyNameBtn, copyConfigBtn);
+  footer.appendChild(actions);
+  layout.appendChild(footer);
+
+  // 3. 网络质量与传输详情
   layout.appendChild(createEl('h4', 'detail-section-title', '网络质量与传输详情'));
   const metricsGrid = createEl('div', 'metrics-detail-grid');
   const baselineStatusText =
@@ -872,8 +1480,8 @@ function buildDetailRow(result, colSpan) {
         'div',
         'transfer-error-title',
         isHttpWarn
-          ? `基准测速地址返回 HTTP ${result.latencyStatusCode}（仅表示测速源异常或拒访，上方站点为独立实测结果）`
-          : '基准测速地址连接失败（仅反映测速源连通性；若上方站点显示可用，节点仍可用于对应站点）'
+          ? `基准测速地址返回 HTTP ${result.latencyStatusCode}（仅表示测速源异常或拒访，站点结果为独立实测）`
+          : '基准测速地址连接失败（仅反映测速源连通性；若站点显示可用，节点仍可用于对应站点）'
       )
     );
     box.appendChild(createEl('div', 'transfer-error-raw', result.latencyError));
@@ -886,40 +1494,44 @@ function buildDetailRow(result, colSpan) {
     layout.appendChild(buildTransferErrorBox(result.uploadError, 'upload'));
   }
 
-  // 3. Node endpoint & quick actions
-  const footer = createEl('div', 'detail-footer');
-  const testedMeta = result.lastTestedAt
-    ? ` · 更新于 ${new Date(result.lastTestedAt).toLocaleTimeString()} (${result.lastTestedMode || appState.mode})`
-    : '';
-  const endpointText = `节点地址: ${result.server || '未知'}${result.port ? ':' + result.port : ''} · 协议: ${result.proxyType}${testedMeta}`;
-  footer.appendChild(createEl('span', 'mono-metric', endpointText));
+  // 4. 站点连通性与 AI 解锁详情（默认收起，避免与表格重复占屏）
+  if (Array.isArray(result.siteResults) && result.siteResults.length > 0) {
+    const details = createEl('details', 'detail-collapsible');
+    details.appendChild(createEl('summary', '', `站点连通性与 AI 解锁详情（${result.siteResults.length} 个站点）`));
+    const grid = createEl('div', 'site-detail-grid');
 
-  const actions = createEl('div', 'detail-actions');
-  const copyNameBtn = createEl('button', 'btn btn-sm', '复制节点名');
-  copyNameBtn.type = 'button';
-  copyNameBtn.addEventListener('click', async (e) => {
-    e.stopPropagation();
-    await window.desktopAPI.copyText(result.proxyName);
-    copyNameBtn.textContent = '已复制';
-    setTimeout(() => {
-      copyNameBtn.textContent = '复制节点名';
-    }, 1200);
-  });
+    for (const site of result.siteResults) {
+      const card = createEl('div', 'site-detail-card');
+      const head = createEl('div', 'site-detail-head');
+      head.appendChild(createEl('span', 'site-detail-name', site.name));
 
-  const copyConfigBtn = createEl('button', 'btn btn-sm', '复制节点配置 JSON');
-  copyConfigBtn.type = 'button';
-  copyConfigBtn.addEventListener('click', async (e) => {
-    e.stopPropagation();
-    await window.desktopAPI.copyText(JSON.stringify(result.proxyConfig || {}, null, 2));
-    copyConfigBtn.textContent = '已复制';
-    setTimeout(() => {
-      copyConfigBtn.textContent = '复制节点配置 JSON';
-    }, 1200);
-  });
+      const badge = classifySiteBadge(site, 'full');
+      const statusText =
+        site.status === 'available' ? '可用' : site.status === 'blocked' ? '受限 / 拦截' : '失败';
+      const regionSuffix = site.region ? ` · ${site.region}` : '';
+      head.appendChild(createEl('span', `site-badge tone-${badge.tone}`, `${badge.symbol} ${statusText}${regionSuffix}`));
+      card.appendChild(head);
 
-  actions.append(copyNameBtn, copyConfigBtn);
-  footer.appendChild(actions);
-  layout.appendChild(footer);
+      const urlEl = createEl('div', 'site-detail-url', site.url);
+      urlEl.title = site.url;
+      card.appendChild(urlEl);
+
+      const meta = createEl('div', 'site-detail-meta');
+      meta.appendChild(createEl('span', '', site.detail || '—'));
+      meta.appendChild(
+        createEl('span', 'mono-metric', site.latency_ms > 0 ? `${site.latency_ms}ms` : '—')
+      );
+      card.appendChild(meta);
+
+      if (site.error) {
+        card.appendChild(createEl('div', 'error-inline', site.error));
+      }
+
+      grid.appendChild(card);
+    }
+    details.appendChild(grid);
+    layout.appendChild(details);
+  }
 
   td.appendChild(layout);
   detailTr.appendChild(td);
@@ -975,12 +1587,28 @@ function renderProgressAndStats() {
     dom.progressText.textContent = '就绪';
   }
 
-  const stats = computeSummaryStats(appState.results, getDisplayedSites());
-  dom.statTotal.textContent = String(stats.total);
-  dom.statReachable.textContent = String(stats.reachableCount);
-  dom.statAiUnlocked.textContent = stats.hasAiSites ? String(stats.aiUnlockedCount) : '—';
+  const activeSites = getDisplayedSites();
+  const stats = computeSummaryStats(appState.results, activeSites);
   dom.statAvgLatency.textContent = stats.avgLatency > 0 ? `${stats.avgLatency}ms` : '—';
   dom.statMaxDownload.textContent = stats.maxDownload > 0 ? formatSpeedBps(stats.maxDownload) : '—';
+  updateWindowTitle();
+
+  // 测完后展示推荐节点
+  const isBusy = appState.jobStatus === 'running' || appState.jobStatus === 'starting';
+  if (!isBusy && appState.results.length > 0 && dom.recommendPill && dom.recommendText) {
+    const rec = pickRecommendedNode(appState.results, activeSites);
+    appState.recommendedNode = rec;
+    if (rec && rec.result) {
+      dom.recommendText.textContent = `推荐: ${rec.result.proxyName}（${rec.reason}）`;
+      dom.recommendText.title = `${rec.result.proxyName}（${rec.reason}）`;
+      dom.recommendPill.classList.remove('hidden');
+    } else {
+      dom.recommendPill.classList.add('hidden');
+    }
+  } else if (dom.recommendPill) {
+    appState.recommendedNode = null;
+    dom.recommendPill.classList.add('hidden');
+  }
 }
 
 function getTargetScopeForAction() {
@@ -1015,7 +1643,10 @@ function scheduleTableRender() {
   if (appState.tableRenderTimer) return;
   appState.tableRenderTimer = setTimeout(() => {
     appState.tableRenderTimer = null;
-    requestAnimationFrame(() => renderTableBody());
+    requestAnimationFrame(() => {
+      renderQuickFilterChips();
+      renderTableBody();
+    });
   }, 150);
 }
 
@@ -1047,13 +1678,13 @@ function updateActionButtons() {
   dom.retestBtn.disabled = isBusy || !appState.backendUrl || scope.names.length === 0;
   dom.retestBtn.textContent = scope.isSelected
     ? `复测选中 (${scope.names.length})`
-    : `复测列表 (${scope.names.length})`;
+    : `复测全部可见 (${scope.names.length})`;
 
   dom.exportBtn.disabled = isBusy || !hasResults || scope.names.length === 0;
   dom.exportBtn.textContent = hasResults
     ? scope.isSelected
       ? `导出选中 (${scope.names.length})`
-      : `导出 (${scope.names.length})`
+      : `导出全部可见 (${scope.names.length})`
     : '导出结果';
 
   updateSelectionNotice();
@@ -1160,7 +1791,9 @@ async function handlePreviewProxies() {
 
 function renderSettledJobUI() {
   appState.isStopping = false;
+  appState.pendingProxies = [];
   renderProgressAndStats();
+  renderQuickFilterChips();
   renderTableHead();
   flushTableRender();
   updateActionButtons();
@@ -1222,6 +1855,9 @@ function handleStreamEvent(eventName, payload) {
     appState.elapsedMs = payload.elapsedMs ?? Date.now() - appState.jobStartedAt;
     closeEventStream();
     renderSettledJobUI();
+    if (appState.jobStatus === 'completed') {
+      notifyTestCompleted();
+    }
     const expectedMinCount = appState.isRetest ? appState.results.length : appState.completedCount;
     if (jobId && appState.results.length < expectedMinCount) {
       void syncJobSnapshot(jobId).then(() => saveRunToHistory()).catch(() => {});
@@ -1385,6 +2021,8 @@ async function handleStartTest(options = {}) {
     appState.hasRetested = false;
     appState.currentHistoryId = null;
     appState.results = [];
+    appState.pendingProxies = [];
+    appState.lastCheckedIndex = -1;
     appState.expandedNames.clear();
     appState.selectedNames.clear();
     appState.activeSitesForResults = enabledSites;
@@ -1395,6 +2033,30 @@ async function handleStartTest(options = {}) {
 
   const createCtrl = new AbortController();
   appState.createJobAbortController = createCtrl;
+
+  // 非复测时静默预取节点清单，在测速中展示“测试中 / 排队中”行
+  if (!isRetest) {
+    void apiRequest('/api/preview', {
+      method: 'POST',
+      signal: createCtrl.signal,
+      body: JSON.stringify({
+        configInput: dom.configInput.value,
+        userAgent: getEffectiveUserAgent(),
+        filterRegex: dom.filterRegexInput.value,
+        blockKeywords: dom.blockKeywordsInput.value,
+      }),
+    })
+      .then((preview) => {
+        if (appState.jobStatus !== 'starting' && appState.jobStatus !== 'running') return;
+        const rawList = Array.isArray(preview?.proxies) ? preview.proxies : [];
+        const targetSet = targetNames ? new Set(targetNames) : null;
+        appState.pendingProxies = targetSet ? rawList.filter((p) => targetSet.has(p.name)) : rawList;
+        scheduleTableRender();
+      })
+      .catch(() => {
+        // 预览失败不影响正常测速
+      });
+  }
 
   updateActionButtons();
   renderProgressAndStats();
@@ -1441,7 +2103,7 @@ async function handleStartTest(options = {}) {
       appState.jobStatus = appState.results.length > 0 ? 'completed' : 'idle';
       closeEventStream();
       renderSettledJobUI();
-      showBanner('已取消订阅加载。', 'info');
+      showToast('已取消订阅加载');
       return;
     }
 
@@ -1469,7 +2131,7 @@ async function handleStartTest(options = {}) {
     closeEventStream();
     renderSettledJobUI();
     if (wasAborted) {
-      showBanner('已取消订阅加载。', 'info');
+      showToast('已取消订阅加载');
     } else {
       showBanner(`启动测速失败: ${err.message}`, 'error');
     }
@@ -1481,6 +2143,10 @@ function handleRetestScope() {
   if (scope.names.length === 0) {
     showBanner('请先勾选或筛选至少一个节点再复测。', 'error');
     return;
+  }
+  if (!scope.isSelected && scope.names.length > 20) {
+    const ok = window.confirm(`当前未勾选具体节点，将复测全部可见的 ${scope.names.length} 个节点，确定继续吗？`);
+    if (!ok) return;
   }
   void handleStartTest({ targetNames: scope.names, isRetest: true });
 }
@@ -1640,7 +2306,7 @@ async function handleExportAction(action) {
       });
       closeExportModal();
       if (saveRes?.saved) {
-        showBanner(`已导出 ${rows.length} 条测速报告到 ${saveRes.filePath}`, 'info');
+        showToast(`已导出 ${rows.length} 条测速报告到 ${saveRes.filePath}`, 'ok', 3500);
       }
       return;
     }
@@ -1658,7 +2324,11 @@ async function handleExportAction(action) {
     if (action === 'copy') {
       await window.desktopAPI.copyText(res.yaml);
       closeExportModal();
-      showBanner(`已复制 ${res.count} 个节点的 YAML 到剪贴板${suffix}。`, res.missingCount > 0 ? 'error' : 'info');
+      if (res.missingCount > 0) {
+        showBanner(`已复制 ${res.count} 个节点的 YAML 到剪贴板${suffix}。`, 'error');
+      } else {
+        showToast(`已复制 ${res.count} 个节点的 YAML 到剪贴板${suffix}`, 'ok');
+      }
       return;
     }
 
@@ -1666,7 +2336,11 @@ async function handleExportAction(action) {
     const saveRes = await window.desktopAPI.saveYamlFile(res.yaml, defaultYamlName);
     closeExportModal();
     if (saveRes?.saved) {
-      showBanner(`已导出 ${res.count} 个节点到 ${saveRes.filePath}${suffix}`, res.missingCount > 0 ? 'error' : 'info');
+      if (res.missingCount > 0) {
+        showBanner(`已导出 ${res.count} 个节点到 ${saveRes.filePath}${suffix}`, 'error');
+      } else {
+        showToast(`已导出 ${res.count} 个节点到 ${saveRes.filePath}${suffix}`, 'ok', 3500);
+      }
     }
   } catch (err) {
     showBanner(`导出失败: ${err.message}`, 'error');
@@ -1693,6 +2367,7 @@ async function renderProfilesDropdown() {
       btn.appendChild(createEl('div', 'dropdown-item-meta', getMeta(entry)));
       btn.addEventListener('click', () => {
         dom.configInput.value = getValue(entry);
+        syncConfigFriendlyLabel();
         void persistSecureConfigPrefs();
         closeProfilesDropdown();
       });
@@ -1725,6 +2400,7 @@ async function renderProfilesDropdown() {
 
 function closeProfilesDropdown() {
   dom.profilesDropdown.classList.add('hidden');
+  dom.pickRecentBtn?.setAttribute('aria-expanded', 'false');
 }
 
 function openHistoryModal() {
@@ -1774,6 +2450,7 @@ function renderHistoryModalList() {
       appState.mode = run.mode || 'fast';
       appState.retestMode = appState.mode;
       dom.modeSelect.value = appState.mode;
+      syncModeSegmented();
       syncModeHints();
       appState.activeSitesForResults = Array.isArray(run.sites) ? run.sites : [];
       appState.jobId = run.jobId || `history-${run.id}`;
@@ -1789,10 +2466,26 @@ function renderHistoryModalList() {
       renderQuickFilterChips();
       renderSettledJobUI();
       closeHistoryModal();
-      showBanner(`已加载 ${new Date(run.timestamp).toLocaleString()} 的历史测速结果（仅支持查看与导出 CSV）。`, 'info');
+      showToast(`已加载 ${new Date(run.timestamp).toLocaleString()} 的历史记录（可查看与导出 CSV）`, 'ok', 3200);
     });
 
-    card.append(meta, loadBtn);
+    const delBtn = createEl('button', 'btn btn-sm', '删除');
+    delBtn.type = 'button';
+    delBtn.title = '删除该条历史记录';
+    delBtn.addEventListener('click', () => {
+      appState.historyRuns = appState.historyRuns.filter((item) => item.id !== run.id);
+      if (appState.currentHistoryId === run.id) {
+        appState.currentHistoryId = null;
+      }
+      persistHistoryRuns();
+      updateHistoryButtonBadge();
+      renderHistoryModalList();
+      showToast('已删除该条历史记录');
+    });
+
+    const cardActions = createEl('div', 'history-card-actions');
+    cardActions.append(loadBtn, delBtn);
+    card.append(meta, cardActions);
     frag.appendChild(card);
   });
   dom.historyList.appendChild(frag);
@@ -1847,16 +2540,6 @@ function handleConfirmAddSite() {
   closeAddSiteModal();
 }
 
-function wireQuickStatPill(btn, filterKey) {
-  if (!btn) return;
-  btn.addEventListener('click', () => {
-    appState.quickFilter = filterKey;
-    renderQuickFilterChips();
-    renderTableBody();
-    updateActionButtons();
-  });
-}
-
 function wireConfigDropZone() {
   dom.topPanel.addEventListener('dragover', (e) => {
     e.preventDefault();
@@ -1875,25 +2558,129 @@ function wireConfigDropZone() {
     const filePath = window.desktopAPI.getPathForFile(file);
     if (filePath) {
       dom.configInput.value = filePath;
+      syncConfigFriendlyLabel();
       recordRecentConfig(filePath);
       savePreferences();
-      showBanner(`已拖入配置文件: ${file.name}`, 'info');
+      showToast(`已拖入配置文件: ${file.name}`, 'ok');
       return;
     }
     const text = await file.text();
     if (text && text.trim()) {
       dom.configInput.value = text.trim();
+      syncConfigFriendlyLabel();
       savePreferences();
-      showBanner(`已载入拖入配置内容 (${file.name})`, 'info');
+      showToast(`已载入拖入配置内容 (${file.name})`, 'ok');
     }
   });
 }
 
 function wireEvents() {
+  if (dom.toggleConfigAreaBtn) {
+    dom.toggleConfigAreaBtn.addEventListener('click', () => {
+      appState.configCollapsed = !appState.configCollapsed;
+      syncConfigAreaCollapse();
+      savePreferences();
+    });
+  }
+
+  if (dom.resetAdvancedBtn) {
+    dom.resetAdvancedBtn.addEventListener('click', resetAdvancedDefaults);
+  }
+
+  const advancedInputs = [
+    dom.nodeConcurrentInput,
+    dom.latencyTimeoutInput,
+    dom.timeoutInput,
+    dom.uploadTimeoutInput,
+    dom.serverUrlInput,
+    dom.uploadUrlInput,
+    dom.downloadSizeInput,
+    dom.uploadSizeInput,
+    dom.filterRegexInput,
+    dom.blockKeywordsInput,
+  ];
+  for (const inp of advancedInputs) {
+    if (!inp) continue;
+    inp.addEventListener('input', syncAdvancedModifiedIndicator);
+    inp.addEventListener('change', () => {
+      syncAdvancedModifiedIndicator();
+      savePreferences();
+    });
+  }
+
+  document.addEventListener('click', (e) => {
+    if (dom.rowContextMenu && !dom.rowContextMenu.classList.contains('hidden') && !dom.rowContextMenu.contains(e.target)) {
+      closeRowContextMenu();
+    }
+  });
+  document.querySelector('.table-container')?.addEventListener('scroll', closeRowContextMenu, { passive: true });
+
+  if (dom.themeToggleBtn) {
+    dom.themeToggleBtn.addEventListener('click', () => {
+      const order = ['auto', 'dark', 'light'];
+      const next = order[(order.indexOf(appState.theme) + 1) % order.length];
+      applyTheme(next);
+      savePreferences();
+    });
+  }
+
+  if (dom.configFriendlyBadge) {
+    dom.configFriendlyBadge.addEventListener('click', () => {
+      dom.configFriendlyBadge.classList.add('hidden');
+      dom.configInputWrap?.classList.remove('has-friendly');
+      dom.configInput.focus();
+      dom.configInput.select();
+    });
+  }
+
+  dom.configInput.addEventListener('focus', () => {
+    dom.configFriendlyBadge?.classList.add('hidden');
+    dom.configInputWrap?.classList.remove('has-friendly');
+  });
+
+  dom.configInput.addEventListener('blur', () => {
+    syncConfigFriendlyLabel();
+  });
+
+  if (dom.modeSegmented) {
+    dom.modeSegmented.addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn || !btn.dataset.mode) return;
+      dom.modeSelect.value = btn.dataset.mode;
+      syncModeSegmented();
+      syncModeHints();
+      savePreferences();
+    });
+  }
+
+  if (dom.cellDisplaySegmented) {
+    dom.cellDisplaySegmented.addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn || !btn.dataset.display) return;
+      appState.cellDisplay = btn.dataset.display;
+      syncCellDisplaySegmented();
+      savePreferences();
+      renderTableBody();
+    });
+  }
+
+  if (dom.copyRecommendBtn) {
+    dom.copyRecommendBtn.addEventListener('click', async () => {
+      const name = appState.recommendedNode?.result?.proxyName;
+      if (!name) return;
+      await window.desktopAPI.copyText(name);
+      dom.copyRecommendBtn.textContent = '已复制';
+      setTimeout(() => {
+        dom.copyRecommendBtn.textContent = '复制节点名';
+      }, 1200);
+    });
+  }
+
   dom.pickFileBtn.addEventListener('click', async () => {
     const picked = await window.desktopAPI.openConfigFile();
     if (picked) {
       dom.configInput.value = picked;
+      syncConfigFriendlyLabel();
       recordRecentConfig(picked);
       void persistSecureConfigPrefs();
     }
@@ -1922,19 +2709,21 @@ function wireEvents() {
     if (isHidden) {
       await renderProfilesDropdown();
       dom.profilesDropdown.classList.remove('hidden');
+      dom.pickRecentBtn.setAttribute('aria-expanded', 'true');
     } else {
       closeProfilesDropdown();
     }
   });
 
   document.addEventListener('click', (e) => {
-    if (!dom.profilesDropdown.contains(e.target) && e.target !== dom.pickRecentBtn) {
+    if (!dom.profilesDropdown.contains(e.target) && !dom.pickRecentBtn.contains(e.target)) {
       closeProfilesDropdown();
     }
   });
 
   dom.presetBlockKeywordsBtn.addEventListener('click', () => {
     dom.blockKeywordsInput.value = PRESET_BLOCK_KEYWORDS;
+    syncAdvancedModifiedIndicator();
     savePreferences();
   });
 
@@ -1950,11 +2739,13 @@ function wireEvents() {
 
   dom.presetGoogleBtn.addEventListener('click', () => {
     dom.serverUrlInput.value = appState.defaultServerUrl || '';
+    syncAdvancedModifiedIndicator();
     savePreferences();
   });
 
   dom.presetCloudflareBtn.addEventListener('click', () => {
     dom.uploadUrlInput.value = appState.defaultUploadUrl || CLOUDFLARE_UPLOAD_URL;
+    syncAdvancedModifiedIndicator();
     savePreferences();
   });
 
@@ -1970,10 +2761,23 @@ function wireEvents() {
   dom.historyBtn.addEventListener('click', openHistoryModal);
   dom.bannerCloseBtn.addEventListener('click', hideBanner);
 
-  wireQuickStatPill(dom.statTotalPill, 'all');
-  wireQuickStatPill(dom.statReachablePill, 'reachable');
-  wireQuickStatPill(dom.statAiPill, 'ai_all');
   wireConfigDropZone();
+
+  if (dom.siteFilterSelect) {
+    dom.siteFilterSelect.addEventListener('change', () => {
+      appState.siteFilter = dom.siteFilterSelect.value;
+      renderTableBody();
+      updateActionButtons();
+    });
+  }
+
+  if (dom.regionFilterSelect) {
+    dom.regionFilterSelect.addEventListener('change', () => {
+      appState.regionFilter = dom.regionFilterSelect.value;
+      renderTableBody();
+      updateActionButtons();
+    });
+  }
 
   dom.searchInput.addEventListener('input', () => {
     appState.searchText = dom.searchInput.value;
@@ -2049,24 +2853,70 @@ function wireEvents() {
   dom.openAddSiteBtn.addEventListener('click', openAddSiteModal);
   dom.cancelAddSiteBtn.addEventListener('click', closeAddSiteModal);
   dom.confirmAddSiteBtn.addEventListener('click', handleConfirmAddSite);
+  const submitSiteOnEnter = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleConfirmAddSite();
+    }
+  };
+  dom.siteNameInput.addEventListener('keydown', submitSiteOnEnter);
+  dom.siteUrlInput.addEventListener('keydown', submitSiteOnEnter);
   dom.addSiteModal.addEventListener('click', (e) => {
     if (e.target === dom.addSiteModal) closeAddSiteModal();
   });
 
   window.addEventListener('keydown', (e) => {
+    const noModalOpen =
+      dom.addSiteModal.classList.contains('hidden') &&
+      dom.previewModal.classList.contains('hidden') &&
+      dom.exportModal.classList.contains('hidden') &&
+      dom.historyModal.classList.contains('hidden');
+    const activeTag = (document.activeElement?.tagName || '').toLowerCase();
+    const isTyping =
+      activeTag === 'input' ||
+      activeTag === 'textarea' ||
+      activeTag === 'select' ||
+      Boolean(document.activeElement?.isContentEditable);
+
     if (e.key === 'Escape') {
+      closeRowContextMenu();
       closeProfilesDropdown();
+      if (streamingMenuOpen) {
+        streamingMenuOpen = false;
+        const menu = document.querySelector('#streamingSitesWrap .streaming-dropdown');
+        if (menu) menu.classList.add('hidden');
+      }
       closeAddSiteModal();
       closePreviewModal();
       closeExportModal();
       closeHistoryModal();
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && noModalOpen) {
+      e.preventDefault();
+      dom.searchInput?.focus();
+      dom.searchInput?.select();
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && noModalOpen && !isTyping) {
+      const visible = getFilteredSortedResults();
+      if (visible.length > 0) {
+        e.preventDefault();
+        const allSelected = visible.every((r) => appState.selectedNames.has(r.proxyName));
+        for (const r of visible) {
+          if (allSelected) {
+            appState.selectedNames.delete(r.proxyName);
+          } else {
+            appState.selectedNames.add(r.proxyName);
+          }
+        }
+        renderTableHead();
+        renderTableBody();
+        updateActionButtons();
+      }
+    } else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'r' && noModalOpen && !isTyping) {
+      if (appState.results.length > 0 && canStartNewJob(appState.jobStatus) && appState.backendUrl) {
+        e.preventDefault();
+        handleRetestScope();
+      }
     } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && canStartNewJob(appState.jobStatus)) {
-      if (
-        dom.addSiteModal.classList.contains('hidden') &&
-        dom.previewModal.classList.contains('hidden') &&
-        dom.exportModal.classList.contains('hidden') &&
-        dom.historyModal.classList.contains('hidden')
-      ) {
+      if (noModalOpen) {
         e.preventDefault();
         void handleStartTest();
       }
@@ -2121,6 +2971,12 @@ async function init() {
     appState.defaultUploadUrl = health.defaultUploadUrl || CLOUDFLARE_UPLOAD_URL;
     dom.versionPill.textContent = `引擎 ${health.version || 'dev'} · 已连接`;
     await loadSavedPreferences(health.defaultSites || [], appState.defaultServerUrl);
+    try {
+      appState.localProfiles = (await window.desktopAPI.listLocalProfiles()) || [];
+      syncConfigFriendlyLabel();
+    } catch {
+      // Ignore profile scan failure on startup.
+    }
     renderSiteChips();
     renderQuickFilterChips();
     renderTableHead();

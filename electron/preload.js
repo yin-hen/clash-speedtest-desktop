@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('desktopAPI', {
   saveYamlFile: (yamlContent, defaultName) => ipcRenderer.invoke('dialog:saveYamlFile', yamlContent, defaultName),
   saveTextFile: (textContent, options) => ipcRenderer.invoke('dialog:saveTextFile', textContent, options),
   copyText: (text) => ipcRenderer.invoke('clipboard:writeText', text),
+  openExternalUrl: (url) => ipcRenderer.invoke('shell:openExternal', url),
   getPathForFile: (file) => {
     if (webUtils && typeof webUtils.getPathForFile === 'function') {
       return webUtils.getPathForFile(file);
