@@ -1872,6 +1872,126 @@ body {
   flex-shrink: 0;
 }
 
+/* About modal */
+.about-modal-card {
+  width: min(520px, 92vw);
+}
+
+.about-hero-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.about-hero-title .brand-mark {
+  margin-top: 6px;
+}
+
+.about-hero-title h3 {
+  margin: 0 0 6px;
+}
+
+.about-version-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.about-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--slate);
+}
+
+.about-update-box {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.about-update-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.about-update-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.about-update-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.about-update-status {
+  font-size: 12.5px;
+  color: var(--steel);
+}
+
+.about-update-status.has-update {
+  color: var(--ok-text);
+  font-weight: 500;
+}
+
+.about-update-status.is-error {
+  color: var(--err-text);
+}
+
+.about-update-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.about-update-notes {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 150px;
+  overflow-y: auto;
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--slate);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.about-auto-update-row {
+  padding-top: 6px;
+  border-top: 1px dashed var(--border-hairline);
+  font-size: 12px;
+  color: var(--steel);
+}
+
+.about-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.about-links-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 /* Responsive adjustments for narrow / half-screen windows */
 @media (max-width: 960px) {
   .top-panel {

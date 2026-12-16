@@ -664,6 +664,26 @@ function escapeCsvField(value) {
   return str;
 }
 
+export function compareSemver(current, latest) {
+  const parse = (v) =>
+    String(v || '')
+      .trim()
+      .replace(/^v/i, '')
+      .split('-')[0]
+      .split('.')
+      .map((n) => parseInt(n, 10) || 0);
+  const a = parse(current);
+  const b = parse(latest);
+  const len = Math.max(a.length, b.length, 3);
+  for (let i = 0; i < len; i++) {
+    const va = a[i] || 0;
+    const vb = b[i] || 0;
+    if (vb > va) return 1;
+    if (vb < va) return -1;
+  }
+  return 0;
+}
+
 export function buildResultsCsv(results, sites = [], mode = 'fast') {
   const enabledSites = Array.isArray(sites) ? sites : [];
   const headers = ['节点名称', '协议', '地址', '端口', '出口IP', '识别国家', '多国分流', '基准延迟(ms)', '抖动(ms)', '丢包率(%)'];

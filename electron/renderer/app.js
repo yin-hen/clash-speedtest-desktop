@@ -49,6 +49,11 @@ class ApiError extends Error {
 const appState = {
   backendUrl: '',
   authToken: '',
+  engineVersion: 'dev',
+  aboutInfo: null,
+  latestReleaseUrl: '',
+  lastUpdateResult: null,
+  autoCheckUpdate: true,
   defaultServerUrl: '',
   defaultUploadUrl: CLOUDFLARE_UPLOAD_URL,
   sites: [],
@@ -121,6 +126,9 @@ const dom = {
   openAddSiteBtn: document.getElementById('openAddSiteBtn'),
   fullModeHint: document.getElementById('fullModeHint'),
   historyBtn: document.getElementById('historyBtn'),
+  aboutBtn: document.getElementById('aboutBtn'),
+  updateAvailableDot: document.getElementById('updateAvailableDot'),
+  autoCheckUpdateCheckbox: document.getElementById('autoCheckUpdateCheckbox'),
   toggleAdvancedBtn: document.getElementById('toggleAdvancedBtn'),
   advancedPanel: document.getElementById('advancedPanel'),
   nodeConcurrentInput: document.getElementById('nodeConcurrentInput'),
@@ -191,6 +199,20 @@ const dom = {
   historyList: document.getElementById('historyList'),
   clearHistoryBtn: document.getElementById('clearHistoryBtn'),
   closeHistoryModalBtn: document.getElementById('closeHistoryModalBtn'),
+  aboutModal: document.getElementById('aboutModal'),
+  aboutAppVersion: document.getElementById('aboutAppVersion'),
+  aboutEngineVersion: document.getElementById('aboutEngineVersion'),
+  aboutLicenseBadge: document.getElementById('aboutLicenseBadge'),
+  aboutUpdateStatus: document.getElementById('aboutUpdateStatus'),
+  aboutUpdateNotes: document.getElementById('aboutUpdateNotes'),
+  aboutDownloadUpdateBtn: document.getElementById('aboutDownloadUpdateBtn'),
+  checkUpdateBtn: document.getElementById('checkUpdateBtn'),
+  aboutRuntimeInfo: document.getElementById('aboutRuntimeInfo'),
+  aboutPlatformInfo: document.getElementById('aboutPlatformInfo'),
+  aboutOpenRepoBtn: document.getElementById('aboutOpenRepoBtn'),
+  aboutOpenReleasesBtn: document.getElementById('aboutOpenReleasesBtn'),
+  aboutOpenIssuesBtn: document.getElementById('aboutOpenIssuesBtn'),
+  closeAboutModalBtn: document.getElementById('closeAboutModalBtn'),
 };
 
 function createEl(tag, className, text) {
@@ -290,6 +312,7 @@ function savePreferences() {
         theme: appState.theme,
         cellDisplay: appState.cellDisplay,
         configCollapsed: appState.configCollapsed,
+        autoCheckUpdate: appState.autoCheckUpdate,
         exportReachableOnly: Boolean(dom.exportReachableOnlyCheckbox?.checked),
         exportRename: Boolean(dom.exportRenameCheckbox?.checked),
         exportTemplate: dom.exportTemplateSelect?.value || 'proxies',
@@ -465,6 +488,9 @@ async function loadSavedPreferences(defaultSites, defaultServerUrl) {
       if (typeof cfg.configCollapsed === 'boolean') {
         appState.configCollapsed = cfg.configCollapsed;
       }
+      if (typeof cfg.autoCheckUpdate === 'boolean') {
+        appState.autoCheckUpdate = cfg.autoCheckUpdate;
+      }
       if (typeof cfg.exportReachableOnly === 'boolean' && dom.exportReachableOnlyCheckbox) {
         dom.exportReachableOnlyCheckbox.checked = cfg.exportReachableOnly;
       }
@@ -522,6 +548,9 @@ async function loadSavedPreferences(defaultSites, defaultServerUrl) {
     dom.uploadUrlInput.value = appState.defaultUploadUrl;
   }
   applyTheme(appState.theme);
+  if (dom.autoCheckUpdateCheckbox) {
+    dom.autoCheckUpdateCheckbox.checked = appState.autoCheckUpdate;
+  }
   syncConfigAreaCollapse();
   syncModeSegmented();
   syncCellDisplaySegmented();
@@ -2412,6 +2441,111 @@ function closeHistoryModal() {
   dom.historyModal.classList.add('hidden');
 }
 
+async function openAboutModal() {
+  if (!appState.aboutInfo && window.desktopAPI?.getAboutInfo) {
+    try {
+      appState.aboutInfo = await window.desktopAPI.getAboutInfo();
+    } catch {
+      appState.aboutInfo = null;
+    }
+  }
+  const info = appState.aboutInfo || {
+    version: '1.0.0',
+    electronVersion: '',
+    nodeVersion: '',
+    platform: '',
+    license: 'GPL-3.0',
+    repoUrl: 'https://github.com/yin-hen/clash-speedtest-desktop',
+    releasesUrl: 'https://github.com/yin-hen/clash-speedtest-desktop/releases',
+    issuesUrl: 'https://github.com/yin-hen/clash-speedtest-desktop/issues',
+  };
+  if (dom.aboutAppVersion) dom.aboutAppVersion.textContent = `v${info.version}`;
+  if (dom.aboutEngineVersion) dom.aboutEngineVersion.textContent = `引擎 ${appState.engineVersion || 'dev'}`;
+  if (dom.aboutLicenseBadge) dom.aboutLicenseBadge.textContent = info.license || 'GPL-3.0';
+  if (dom.aboutRuntimeInfo) {
+    const parts = [];
+    if (info.electronVersion) parts.push(`Electron ${info.electronVersion}`);
+    if (info.nodeVersion) parts.push(`Node ${info.nodeVersion}`);
+    dom.aboutRuntimeInfo.textContent = parts.join(' · ') || '—';
+  }
+  if (dom.aboutPlatformInfo) {
+    dom.aboutPlatformInfo.textContent = info.platform || '—';
+  }
+  if (appState.lastUpdateResult) {
+    renderUpdateCheckResult(appState.lastUpdateResult);
+  }
+  dom.aboutModal?.classList.remove('hidden');
+}
+
+function closeAboutModal() {
+  dom.aboutModal?.classList.add('hidden');
+}
+
+function renderUpdateCheckResult(res) {
+  if (!dom.aboutUpdateStatus) return;
+  if (!res || !res.ok) {
+    dom.aboutUpdateStatus.className = 'about-update-status is-error';
+    dom.aboutUpdateStatus.textContent = res?.error || '检查更新失败，请稍后重试';
+    dom.aboutDownloadUpdateBtn?.classList.add('hidden');
+    dom.aboutUpdateNotes?.classList.add('hidden');
+    return;
+  }
+  appState.latestReleaseUrl = res.releaseUrl || '';
+  dom.updateAvailableDot?.classList.toggle('hidden', !res.hasUpdate);
+  const dateStr = res.publishedAt ? new Date(res.publishedAt).toLocaleDateString() : '';
+  if (res.hasUpdate) {
+    dom.aboutUpdateStatus.className = 'about-update-status has-update';
+    dom.aboutUpdateStatus.textContent = `发现新版本 v${res.latestVersion}${dateStr ? `（发布于 ${dateStr}）` : ''}，当前 v${res.currentVersion}`;
+    dom.aboutDownloadUpdateBtn?.classList.remove('hidden');
+    if (res.notes && dom.aboutUpdateNotes) {
+      dom.aboutUpdateNotes.textContent = res.notes;
+      dom.aboutUpdateNotes.classList.remove('hidden');
+    } else {
+      dom.aboutUpdateNotes?.classList.add('hidden');
+    }
+  } else {
+    dom.aboutUpdateStatus.className = 'about-update-status has-update';
+    dom.aboutUpdateStatus.textContent = `当前已是最新版本（v${res.currentVersion}，GitHub 最新 ${res.latestTag}）`;
+    dom.aboutDownloadUpdateBtn?.classList.add('hidden');
+    dom.aboutUpdateNotes?.classList.add('hidden');
+  }
+}
+
+async function handleCheckUpdate({ silent = false } = {}) {
+  if (!window.desktopAPI?.checkUpdate) return;
+  if (!silent && dom.checkUpdateBtn && dom.aboutUpdateStatus) {
+    dom.checkUpdateBtn.disabled = true;
+    dom.checkUpdateBtn.textContent = '检测中...';
+    dom.aboutUpdateStatus.className = 'about-update-status';
+    dom.aboutUpdateStatus.textContent = '正在连接 GitHub Releases 检查最新版本...';
+    dom.aboutDownloadUpdateBtn?.classList.add('hidden');
+    dom.aboutUpdateNotes?.classList.add('hidden');
+  }
+
+  try {
+    const res = await window.desktopAPI.checkUpdate();
+    appState.lastUpdateResult = res;
+    if (res && res.ok) {
+      renderUpdateCheckResult(res);
+      if (silent && res.hasUpdate) {
+        showToast(`发现新版本 v${res.latestVersion}，点击顶栏「关于」查看详情并下载`, 'ok', 5000);
+      }
+    } else if (!silent) {
+      renderUpdateCheckResult(res);
+    }
+  } catch (err) {
+    if (!silent && dom.aboutUpdateStatus) {
+      dom.aboutUpdateStatus.className = 'about-update-status is-error';
+      dom.aboutUpdateStatus.textContent = `检查更新异常: ${err?.message || '未知错误'}`;
+    }
+  } finally {
+    if (!silent && dom.checkUpdateBtn) {
+      dom.checkUpdateBtn.disabled = false;
+      dom.checkUpdateBtn.textContent = '重新检测';
+    }
+  }
+}
+
 function renderHistoryModalList() {
   dom.historyList.innerHTML = '';
   const runs = appState.historyRuns;
@@ -2759,6 +2893,29 @@ function wireEvents() {
   dom.stopBtn.addEventListener('click', handleStopTest);
   dom.exportBtn.addEventListener('click', openExportModal);
   dom.historyBtn.addEventListener('click', openHistoryModal);
+  dom.aboutBtn?.addEventListener('click', () => void openAboutModal());
+  dom.closeAboutModalBtn?.addEventListener('click', closeAboutModal);
+  dom.aboutModal?.addEventListener('click', (e) => {
+    if (e.target === dom.aboutModal) closeAboutModal();
+  });
+  dom.checkUpdateBtn?.addEventListener('click', () => void handleCheckUpdate({ silent: false }));
+  dom.autoCheckUpdateCheckbox?.addEventListener('change', () => {
+    appState.autoCheckUpdate = Boolean(dom.autoCheckUpdateCheckbox.checked);
+    savePreferences();
+  });
+  dom.aboutDownloadUpdateBtn?.addEventListener('click', () => {
+    const url = appState.latestReleaseUrl || appState.aboutInfo?.releasesUrl || 'https://github.com/yin-hen/clash-speedtest-desktop/releases';
+    window.desktopAPI?.openExternalUrl?.(url);
+  });
+  dom.aboutOpenRepoBtn?.addEventListener('click', () => {
+    window.desktopAPI?.openExternalUrl?.(appState.aboutInfo?.repoUrl || 'https://github.com/yin-hen/clash-speedtest-desktop');
+  });
+  dom.aboutOpenReleasesBtn?.addEventListener('click', () => {
+    window.desktopAPI?.openExternalUrl?.(appState.aboutInfo?.releasesUrl || 'https://github.com/yin-hen/clash-speedtest-desktop/releases');
+  });
+  dom.aboutOpenIssuesBtn?.addEventListener('click', () => {
+    window.desktopAPI?.openExternalUrl?.(appState.aboutInfo?.issuesUrl || 'https://github.com/yin-hen/clash-speedtest-desktop/issues');
+  });
   dom.bannerCloseBtn.addEventListener('click', hideBanner);
 
   wireConfigDropZone();
@@ -2870,7 +3027,8 @@ function wireEvents() {
       dom.addSiteModal.classList.contains('hidden') &&
       dom.previewModal.classList.contains('hidden') &&
       dom.exportModal.classList.contains('hidden') &&
-      dom.historyModal.classList.contains('hidden');
+      dom.historyModal.classList.contains('hidden') &&
+      (!dom.aboutModal || dom.aboutModal.classList.contains('hidden'));
     const activeTag = (document.activeElement?.tagName || '').toLowerCase();
     const isTyping =
       activeTag === 'input' ||
@@ -2890,6 +3048,7 @@ function wireEvents() {
       closePreviewModal();
       closeExportModal();
       closeHistoryModal();
+      closeAboutModal();
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && noModalOpen) {
       e.preventDefault();
       dom.searchInput?.focus();
@@ -2967,6 +3126,7 @@ async function init() {
     appState.backendUrl = info.backendUrl;
     appState.authToken = info.authToken || '';
     const health = await apiRequest('/api/health');
+    appState.engineVersion = health.version || 'dev';
     appState.defaultServerUrl = health.defaultServerUrl || '';
     appState.defaultUploadUrl = health.defaultUploadUrl || CLOUDFLARE_UPLOAD_URL;
     dom.versionPill.textContent = `引擎 ${health.version || 'dev'} · 已连接`;
@@ -2983,6 +3143,11 @@ async function init() {
     renderTableBody();
     renderProgressAndStats();
     updateActionButtons();
+    if (appState.autoCheckUpdate) {
+      setTimeout(() => {
+        void handleCheckUpdate({ silent: true });
+      }, 3000);
+    }
     if (!health.apiVersion || health.apiVersion < EXPECTED_API_VERSION) {
       showBanner('检测到后端可执行文件版本较旧，部分新导出/复测能力可能受限，请重新编译 clash-speedtest.exe。', 'error');
     }

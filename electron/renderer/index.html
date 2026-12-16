@@ -19,6 +19,7 @@
         <div class="header-actions">
           <button id="toggleConfigAreaBtn" type="button" class="btn btn-sm" title="折叠或展开顶部配置与检测网站区域">收起配置 ▴</button>
           <button id="themeToggleBtn" type="button" class="btn btn-sm" title="切换界面主题（跟随系统 / 浅色 / 深色）">主题: 自动</button>
+          <button id="aboutBtn" type="button" class="btn btn-sm" title="关于软件、检查更新与 GitHub 地址">关于<span id="updateAvailableDot" class="modified-dot hidden" title="发现新版本"></span></button>
           <button id="historyBtn" type="button" class="btn btn-sm">历史记录</button>
           <button id="toggleAdvancedBtn" type="button" class="btn btn-sm">高级参数<span id="advancedModifiedDot" class="modified-dot hidden" title="已修改非默认参数"></span></button>
           <button id="previewBtn" type="button" class="btn btn-sm">预览节点</button>
@@ -295,6 +296,68 @@
       <div id="historyList" class="history-list"></div>
       <div class="modal-actions">
         <button id="closeHistoryModalBtn" type="button" class="btn">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- About & Update Modal -->
+  <div id="aboutModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="aboutModalTitle">
+    <div class="modal-card about-modal-card">
+      <div class="about-hero">
+        <div class="about-hero-title">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <div>
+            <h3 id="aboutModalTitle">Clash Speedtest Desktop</h3>
+            <div class="about-version-row">
+              <span id="aboutAppVersion" class="proto-badge">v1.0.0</span>
+              <span id="aboutEngineVersion" class="proto-badge">引擎 dev</span>
+              <span id="aboutLicenseBadge" class="proto-badge">GPL-3.0</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <p class="about-desc">
+        基于 <strong>faceair/clash-speedtest</strong> 与 <strong>MetaCubeX/mihomo</strong> 核心增强开发的桌面测速台。免开系统代理/TUN 直连测速，支持基准延迟、AI 与流媒体解锁、出口 IP 与多国分流识别、上下行测速及 Clash 配置导出。
+      </p>
+
+      <div class="about-update-box">
+        <div class="about-update-head">
+          <div class="about-update-info">
+            <div class="about-update-label">版本更新检测</div>
+            <div id="aboutUpdateStatus" class="about-update-status">点击右侧按钮检查 GitHub Releases 最新版本</div>
+          </div>
+          <div class="about-update-actions">
+            <button id="aboutDownloadUpdateBtn" type="button" class="btn btn-sm btn-primary hidden">前往下载 ↗</button>
+            <button id="checkUpdateBtn" type="button" class="btn btn-sm">检查更新</button>
+          </div>
+        </div>
+        <pre id="aboutUpdateNotes" class="about-update-notes hidden"></pre>
+        <label class="checkbox-row about-auto-update-row">
+          <input id="autoCheckUpdateCheckbox" type="checkbox" checked />
+          <span>启动时自动静默检查更新</span>
+        </label>
+      </div>
+
+      <div class="about-meta-grid">
+        <div class="metric-box">
+          <div class="metric-box-label">运行环境</div>
+          <div id="aboutRuntimeInfo" class="metric-box-value mono-metric">—</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-box-label">系统平台</div>
+          <div id="aboutPlatformInfo" class="metric-box-value mono-metric">—</div>
+        </div>
+      </div>
+
+      <div class="about-links-row">
+        <button id="aboutOpenRepoBtn" type="button" class="btn btn-sm">GitHub 仓库 ↗</button>
+        <button id="aboutOpenReleasesBtn" type="button" class="btn btn-sm">Releases 发布页 ↗</button>
+        <button id="aboutOpenIssuesBtn" type="button" class="btn btn-sm">反馈问题 (Issues) ↗</button>
+      </div>
+
+      <div class="modal-actions">
+        <button id="closeAboutModalBtn" type="button" class="btn">关闭</button>
       </div>
     </div>
   </div>

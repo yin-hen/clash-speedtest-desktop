@@ -9,6 +9,7 @@ import {
   classifyLatencyBadge,
   classifySiteBadge,
   classifyTransferFailure,
+  compareSemver,
   computeSummaryStats,
   filterResultsForExportScope,
   formatEtaText,
@@ -548,4 +549,12 @@ test('buildResultsCsv includes exitIp, regions, multiRegion, and per-site region
   assert.ok(csv.includes('54.150.73.59'));
   assert.ok(csv.includes('JP/SG'));
   assert.ok(csv.includes('ChatGPT国家'));
+});
+
+test('compareSemver compares versions with optional v prefix and numeric segments', () => {
+  assert.equal(compareSemver('1.0.0', '1.0.0'), 0);
+  assert.equal(compareSemver('1.0.0', 'v1.1.0'), 1);
+  assert.equal(compareSemver('1.2.0', 'v1.10.0'), 1);
+  assert.equal(compareSemver('1.2.0', '1.1.9'), -1);
+  assert.equal(compareSemver('1.0.0', '1.0.0-beta.1'), 0);
 });

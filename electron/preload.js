@@ -2,6 +2,8 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('desktopAPI', {
   getBackendInfo: () => ipcRenderer.invoke('app:getBackendInfo'),
+  getAboutInfo: () => ipcRenderer.invoke('app:getAboutInfo'),
+  checkUpdate: () => ipcRenderer.invoke('app:checkUpdate'),
   restartBackend: () => ipcRenderer.invoke('app:restartBackend'),
   loadSecurePrefs: () => ipcRenderer.invoke('securePrefs:load'),
   saveSecurePrefs: (payload) => ipcRenderer.invoke('securePrefs:save', payload),

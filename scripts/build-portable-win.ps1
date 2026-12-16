@@ -1,11 +1,23 @@
 ﻿param(
-  [string]$Version = "1.0.0-portable",
+  [string]$Version = "",
   [string]$OutDir = "",
   [switch]$SkipZip
 )
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
+if ([string]::IsNullOrWhiteSpace($Version)) {
+  $PkgPath = Join-Path $RepoRoot "electron\package.json"
+  if (Test-Path $PkgPath) {
+    $Pkg = Get-Content $PkgPath -Raw | ConvertFrom-Json
+    if ($Pkg.version) {
+      $Version = "$($Pkg.version)-portable"
+    }
+  }
+  if ([string]::IsNullOrWhiteSpace($Version)) {
+    $Version = "1.1.0-portable"
+  }
+}
 if ([string]::IsNullOrWhiteSpace($OutDir)) {
   $OutDir = Join-Path $RepoRoot "dist"
 }

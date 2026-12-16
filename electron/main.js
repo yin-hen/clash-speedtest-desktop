@@ -451,6 +451,94 @@ ipcMain.handle('clipboard:writeText', (_event, text) => {
   return true;
 });
 
+const REPO_OWNER = 'yin-hen';
+const REPO_NAME = 'clash-speedtest-desktop';
+const REPO_URL = `https://github.com/${REPO_OWNER}/${REPO_NAME}`;
+
+function compareSemverStrings(current, latest) {
+  const parse = (v) =>
+    String(v || '')
+      .trim()
+      .replace(/^v/i, '')
+      .split('-')[0]
+      .split('.')
+      .map((n) => parseInt(n, 10) || 0);
+  const a = parse(current);
+  const b = parse(latest);
+  const len = Math.max(a.length, b.length, 3);
+  for (let i = 0; i < len; i++) {
+    const va = a[i] || 0;
+    const vb = b[i] || 0;
+    if (vb > va) return 1;
+    if (vb < va) return -1;
+  }
+  return 0;
+}
+
+ipcMain.handle('app:getAboutInfo', () => {
+  return {
+    appName: 'Clash Speedtest Desktop',
+    version: app.getVersion(),
+    electronVersion: process.versions.electron || '',
+    chromeVersion: process.versions.chrome || '',
+    nodeVersion: process.versions.node || '',
+    platform: `${process.platform} (${process.arch})`,
+    license: 'GPL-3.0',
+    repoUrl: REPO_URL,
+    releasesUrl: `${REPO_URL}/releases`,
+    issuesUrl: `${REPO_URL}/issues`,
+  };
+});
+
+ipcMain.handle('app:checkUpdate', async () => {
+  const currentVersion = app.getVersion();
+  const apiUrl = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const resp = await fetch(apiUrl, {
+      method: 'GET',
+      signal: controller.signal,
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': `clash-speedtest-desktop/${currentVersion}`,
+      },
+    });
+    if (!resp.ok) {
+      throw new Error(`GitHub API 返回 HTTP ${resp.status}`);
+    }
+    const data = await resp.json();
+    const latestTag = String(data?.tag_name || '').trim();
+    if (!latestTag) {
+      throw new Error('未获取到有效发布版本信息');
+    }
+    const hasUpdate = compareSemverStrings(currentVersion, latestTag) > 0;
+    const rawBody = String(data?.body || '').trim();
+    const notes = rawBody.length > 600 ? `${rawBody.slice(0, 600)}...` : rawBody;
+    return {
+      ok: true,
+      currentVersion,
+      latestVersion: latestTag.replace(/^v/i, ''),
+      latestTag,
+      hasUpdate,
+      releaseName: String(data?.name || latestTag),
+      releaseUrl: String(data?.html_url || `${REPO_URL}/releases`),
+      publishedAt: String(data?.published_at || ''),
+      notes,
+    };
+  } catch (err) {
+    const isTimeout = err && err.name === 'AbortError';
+    return {
+      ok: false,
+      currentVersion,
+      error: isTimeout ? '连接 GitHub 超时，请稍后重试或直接访问 Releases 页面' : (err?.message || '检查更新失败'),
+      releasesUrl: `${REPO_URL}/releases`,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+});
+
 ipcMain.handle('shell:openExternal', async (_event, rawUrl) => {
   const str = String(rawUrl || '').trim();
   if (!/^https?:\/\//i.test(str)) {
