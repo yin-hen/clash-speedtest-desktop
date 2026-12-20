@@ -455,7 +455,7 @@ func (s *Server) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 
 	maxLatency := time.Duration(req.MaxLatencyMs) * time.Millisecond
 	if maxLatency <= 0 {
-		maxLatency = 2 * time.Second
+		maxLatency = 4 * time.Second
 	}
 
 	concurrent := req.Concurrent

@@ -40,7 +40,7 @@ const (
 )
 
 var geminiBlockedRegions = map[string]struct{}{
-	"CN": {}, "HK": {}, "MO": {}, "RU": {}, "BY": {}, "KP": {}, "IR": {}, "SY": {}, "CU": {},
+	"CN": {}, "RU": {}, "BY": {}, "KP": {}, "IR": {}, "SY": {}, "CU": {},
 }
 
 var (
@@ -515,12 +515,6 @@ func EvaluateSiteResponse(rule string, statusCode int, finalURL string, bodySnip
 		region := ExtractSiteRegion(SiteRuleGemini, statusCode, finalURL, nil, bodySnippet)
 		if _, blocked := geminiBlockedRegions[region]; blocked {
 			return SiteStatusBlocked, fmt.Sprintf("地区不支持 Gemini (%s)", region)
-		}
-		if strings.Contains(bodySnippet, "WIZ_global_data") && !strings.Contains(bodySnippet, "45631641") {
-			if region != "" {
-				return SiteStatusBlocked, fmt.Sprintf("地区不支持 Gemini (%s)", region)
-			}
-			return SiteStatusBlocked, "地区不支持 Gemini (未解锁)"
 		}
 		if statusCode >= 200 && statusCode < 400 {
 			return SiteStatusAvailable, fmt.Sprintf("地区支持 / 可达 (HTTP %d)", statusCode)

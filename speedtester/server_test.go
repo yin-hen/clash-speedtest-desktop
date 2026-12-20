@@ -138,6 +138,19 @@ func TestLatencyTargetURL(t *testing.T) {
 	if got := stDirect.latencyTargetURL(); got != "https://example.com/file.bin" {
 		t.Fatalf("expected direct download latency URL, got %q", got)
 	}
+
+	stDefaultDmg, err := New(&Config{
+		ServerURL:    defaultDirectDownloadURL,
+		DownloadSize: 1024,
+		Concurrent:   1,
+		Mode:         SpeedModeFast,
+	})
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	if got := stDefaultDmg.latencyTargetURL(); got != defaultLatencyProbeURL {
+		t.Fatalf("expected default google latency probe URL %q, got %q", defaultLatencyProbeURL, got)
+	}
 }
 
 func TestFullModeWithDownloadServer(t *testing.T) {

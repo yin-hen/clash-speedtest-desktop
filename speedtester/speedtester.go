@@ -244,9 +244,17 @@ func (st *SpeedTester) Mode() SpeedMode {
 	return st.mode
 }
 
+const (
+	defaultLatencyProbeURL   = "https://www.gstatic.com/generate_204"
+	defaultDirectDownloadURL = "https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg"
+)
+
 func (st *SpeedTester) latencyTargetURL() string {
 	if st.serverMode == serverModeDownloadServer {
 		return fmt.Sprintf("%s/__down?bytes=0", st.serverBaseURL)
+	}
+	if strings.EqualFold(strings.TrimSpace(st.downloadURL), defaultDirectDownloadURL) {
+		return defaultLatencyProbeURL
 	}
 	return st.downloadURL
 }
@@ -1155,8 +1163,11 @@ func (st *SpeedTester) testProxyContext(ctx context.Context, name string, proxy 
 		if siteTimeout <= 0 {
 			siteTimeout = 5 * time.Second
 		}
-		if result.PacketLoss >= 100 && latencyResult.statusCode == 0 && pingTimeout > 0 && pingTimeout < siteTimeout {
-			siteTimeout = pingTimeout
+		if result.PacketLoss >= 100 && latencyResult.statusCode == 0 {
+			minSiteTimeout := max(pingTimeout, 3*time.Second)
+			if minSiteTimeout < siteTimeout {
+				siteTimeout = minSiteTimeout
+			}
 		}
 		var (
 			siteWG     sync.WaitGroup
