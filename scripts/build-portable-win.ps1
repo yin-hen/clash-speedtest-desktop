@@ -15,7 +15,7 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
     }
   }
   if ([string]::IsNullOrWhiteSpace($Version)) {
-    $Version = "1.1.0-portable"
+    $Version = "1.1.1-portable"
   }
 }
 if ([string]::IsNullOrWhiteSpace($OutDir)) {

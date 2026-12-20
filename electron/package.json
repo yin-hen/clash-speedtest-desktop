@@ -1,11 +1,11 @@
 {
   "name": "clash-speedtest-desktop",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Desktop GUI for clash-speedtest with multi-site and AI availability checks",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test tests/state.test.mjs",
+    "test": "node --test tests/*.test.mjs",
     "pack:portable": "powershell -ExecutionPolicy Bypass -File ../scripts/build-portable-win.ps1"
   },
   "license": "GPL-3.0",

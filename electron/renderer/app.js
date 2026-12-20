@@ -25,6 +25,19 @@ import {
   summarizeResultRegions,
   upsertResultItem,
 } from './state.js';
+import {
+  announceLive,
+  bindMenuKeyboardNav,
+  createEl,
+  createModalFocusManager,
+  debounce,
+} from './a11y.js';
+
+const modalFocus = createModalFocusManager();
+let resultsVersion = 0;
+let filteredCache = { key: '', resultsRef: null, ver: -1, len: -1, list: [] };
+let currentVisibleList = [];
+let debouncedSearchRender = null;
 
 const CLOUDFLARE_UPLOAD_URL = 'https://speed.cloudflare.com/__up';
 const PRESET_BLOCK_KEYWORDS = '剩余|到期|官网|重置|流量|过期';
@@ -54,6 +67,7 @@ const appState = {
   latestReleaseUrl: '',
   lastUpdateResult: null,
   autoCheckUpdate: true,
+  skippedUpdateVersion: '',
   defaultServerUrl: '',
   defaultUploadUrl: CLOUDFLARE_UPLOAD_URL,
   sites: [],
@@ -66,6 +80,7 @@ const appState = {
   isStopping: false,
   isRetest: false,
   hasRetested: false,
+  retestingNames: new Set(),
   currentHistoryId: null,
   totalCount: 0,
   completedCount: 0,
@@ -128,6 +143,10 @@ const dom = {
   historyBtn: document.getElementById('historyBtn'),
   aboutBtn: document.getElementById('aboutBtn'),
   updateAvailableDot: document.getElementById('updateAvailableDot'),
+  moreMenuWrap: document.getElementById('moreMenuWrap'),
+  moreMenuBtn: document.getElementById('moreMenuBtn'),
+  moreMenuDropdown: document.getElementById('moreMenuDropdown'),
+  moreMenuDot: document.getElementById('moreMenuDot'),
   autoCheckUpdateCheckbox: document.getElementById('autoCheckUpdateCheckbox'),
   toggleAdvancedBtn: document.getElementById('toggleAdvancedBtn'),
   advancedPanel: document.getElementById('advancedPanel'),
@@ -151,6 +170,7 @@ const dom = {
   stopBtn: document.getElementById('stopBtn'),
   progressFill: document.getElementById('progressFill'),
   progressText: document.getElementById('progressText'),
+  jobStatusLive: document.getElementById('jobStatusLive'),
   statAvgLatency: document.getElementById('statAvgLatency'),
   statMaxDownload: document.getElementById('statMaxDownload'),
   quickFilterChips: document.getElementById('quickFilterChips'),
@@ -207,6 +227,13 @@ const dom = {
   aboutUpdateNotes: document.getElementById('aboutUpdateNotes'),
   aboutDownloadUpdateBtn: document.getElementById('aboutDownloadUpdateBtn'),
   checkUpdateBtn: document.getElementById('checkUpdateBtn'),
+  updatePromptModal: document.getElementById('updatePromptModal'),
+  updatePromptTitle: document.getElementById('updatePromptTitle'),
+  updatePromptSubtitle: document.getElementById('updatePromptSubtitle'),
+  updatePromptNotes: document.getElementById('updatePromptNotes'),
+  skipUpdateBtn: document.getElementById('skipUpdateBtn'),
+  closeUpdatePromptBtn: document.getElementById('closeUpdatePromptBtn'),
+  confirmUpdateBtn: document.getElementById('confirmUpdateBtn'),
   aboutRuntimeInfo: document.getElementById('aboutRuntimeInfo'),
   aboutPlatformInfo: document.getElementById('aboutPlatformInfo'),
   aboutOpenRepoBtn: document.getElementById('aboutOpenRepoBtn'),
@@ -214,13 +241,6 @@ const dom = {
   aboutOpenIssuesBtn: document.getElementById('aboutOpenIssuesBtn'),
   closeAboutModalBtn: document.getElementById('closeAboutModalBtn'),
 };
-
-function createEl(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined && text !== null) node.textContent = String(text);
-  return node;
-}
 
 let bannerActionHandler = null;
 
@@ -313,6 +333,7 @@ function savePreferences() {
         cellDisplay: appState.cellDisplay,
         configCollapsed: appState.configCollapsed,
         autoCheckUpdate: appState.autoCheckUpdate,
+        skippedUpdateVersion: appState.skippedUpdateVersion,
         exportReachableOnly: Boolean(dom.exportReachableOnlyCheckbox?.checked),
         exportRename: Boolean(dom.exportRenameCheckbox?.checked),
         exportTemplate: dom.exportTemplateSelect?.value || 'proxies',
@@ -491,6 +512,9 @@ async function loadSavedPreferences(defaultSites, defaultServerUrl) {
       if (typeof cfg.autoCheckUpdate === 'boolean') {
         appState.autoCheckUpdate = cfg.autoCheckUpdate;
       }
+      if (typeof cfg.skippedUpdateVersion === 'string') {
+        appState.skippedUpdateVersion = cfg.skippedUpdateVersion.trim();
+      }
       if (typeof cfg.exportReachableOnly === 'boolean' && dom.exportReachableOnlyCheckbox) {
         dom.exportReachableOnlyCheckbox.checked = cfg.exportReachableOnly;
       }
@@ -572,7 +596,7 @@ function isAdvancedModified() {
   const defaultUpload = appState.defaultUploadUrl || CLOUDFLARE_UPLOAD_URL;
   return (
     String(dom.nodeConcurrentInput.value) !== '6' ||
-    String(dom.latencyTimeoutInput.value) !== '2' ||
+    String(dom.latencyTimeoutInput.value) !== '4' ||
     String(dom.timeoutInput.value) !== '5' ||
     String(dom.uploadTimeoutInput.value) !== '15' ||
     String(dom.downloadSizeInput.value) !== '20' ||
@@ -584,14 +608,28 @@ function isAdvancedModified() {
   );
 }
 
+function syncMoreMenuDot() {
+  if (!dom.moreMenuDot) return;
+  const hasAdvancedMod = Boolean(dom.advancedModifiedDot && !dom.advancedModifiedDot.classList.contains('hidden'));
+  const hasUpdate = Boolean(dom.updateAvailableDot && !dom.updateAvailableDot.classList.contains('hidden'));
+  dom.moreMenuDot.classList.toggle('hidden', !(hasAdvancedMod || hasUpdate));
+}
+
+function closeMoreMenu() {
+  if (!dom.moreMenuDropdown) return;
+  dom.moreMenuDropdown.classList.add('hidden');
+  dom.moreMenuBtn?.setAttribute('aria-expanded', 'false');
+}
+
 function syncAdvancedModifiedIndicator() {
   if (!dom.advancedModifiedDot) return;
   dom.advancedModifiedDot.classList.toggle('hidden', !isAdvancedModified());
+  syncMoreMenuDot();
 }
 
 function resetAdvancedDefaults() {
   dom.nodeConcurrentInput.value = '6';
-  dom.latencyTimeoutInput.value = '2';
+  dom.latencyTimeoutInput.value = '4';
   dom.timeoutInput.value = '5';
   dom.uploadTimeoutInput.value = '15';
   dom.downloadSizeInput.value = '20';
@@ -973,6 +1011,10 @@ function buildSortHeader(label, sortKey) {
   const arrow = isCurrent ? (appState.sortDir === 'asc' ? ' ↑' : ' ↓') : '';
   const th = createEl('th', 'th-sort', `${label}${arrow}`);
   th.tabIndex = 0;
+  th.setAttribute(
+    'aria-sort',
+    isCurrent ? (appState.sortDir === 'asc' ? 'ascending' : 'descending') : 'none'
+  );
   th.addEventListener('click', () => toggleSort(sortKey));
   th.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
@@ -996,6 +1038,27 @@ function toggleSort(sortKey) {
 }
 
 function getFilteredSortedResults() {
+  const key = [
+    appState.quickFilter,
+    appState.searchText,
+    appState.mode,
+    appState.siteFilter,
+    appState.regionFilter,
+    appState.sortBy,
+    appState.sortDir,
+    appState.jobStatus,
+    appState.isRetest ? 1 : 0,
+  ].join('\u0000');
+
+  if (
+    filteredCache.resultsRef === appState.results &&
+    filteredCache.ver === resultsVersion &&
+    filteredCache.len === appState.results.length &&
+    filteredCache.key === key
+  ) {
+    return filteredCache.list;
+  }
+
   const filtered = appState.results.filter((r) =>
     matchesQuickFilter(
       r,
@@ -1006,14 +1069,24 @@ function getFilteredSortedResults() {
       appState.regionFilter
     )
   );
-  // 测速进行中保持完成顺序，避免行位置频繁跳动；测完后再按所选排序规则排列
-  if (appState.jobStatus === 'running' || appState.jobStatus === 'starting') {
-    return filtered;
-  }
-  return sortResultsList(filtered, appState.sortBy, appState.sortDir);
+  // 仅全量测速进行中保持完成顺序，避免行位置频繁跳动；局部复测时保持当前排序避免节点“消失/跳走”
+  const list =
+    !appState.isRetest && (appState.jobStatus === 'running' || appState.jobStatus === 'starting')
+      ? filtered
+      : sortResultsList(filtered, appState.sortBy, appState.sortDir);
+
+  filteredCache = {
+    key,
+    resultsRef: appState.results,
+    ver: resultsVersion,
+    len: appState.results.length,
+    list,
+  };
+  return list;
 }
 
 function resetAllFilters() {
+  debouncedSearchRender?.cancel();
   appState.quickFilter = 'all';
   appState.siteFilter = '';
   appState.regionFilter = '';
@@ -1046,6 +1119,7 @@ function openRowContextMenu(e, result) {
   const addItem = (label, onClick, disabled = false) => {
     const btn = createEl('button', 'context-menu-item', label);
     btn.type = 'button';
+    btn.setAttribute('role', 'menuitem');
     btn.disabled = disabled;
     btn.addEventListener('click', () => {
       closeRowContextMenu();
@@ -1130,10 +1204,232 @@ function syncFilterIndicators(visibleCount) {
   }
 }
 
+function computeRowSignature(result, idx, isExpanded, isSelected, isBusy, isRetesting, cellDisplay, mode, sitesKey) {
+  const siteParts = Array.isArray(result.siteResults)
+    ? result.siteResults.map((s) => `${s.id}:${s.status}:${s.status_code}:${s.latency_ms}:${s.region || ''}`).join(',')
+    : '';
+  return [
+    idx,
+    isExpanded ? 1 : 0,
+    isSelected ? 1 : 0,
+    isRetesting ? 1 : 0,
+    cellDisplay,
+    mode,
+    isBusy ? 1 : 0,
+    sitesKey,
+    result.latency ?? '',
+    result.latencyError || '',
+    result.exitIp || '',
+    result.downloadSpeed ?? '',
+    result.downloadError || '',
+    result.uploadSpeed ?? '',
+    result.uploadError || '',
+    siteParts,
+  ].join('|');
+}
+
+function buildNodeRow(result, idx, sites, mode, isExpanded, isSelected, isBusy, isRetesting, sig) {
+  const tr = createEl('tr', `node-row${isExpanded ? ' expanded' : ''}${isRetesting ? ' is-retesting' : ''}`);
+  tr.dataset.proxyName = result.proxyName;
+  tr.dataset.index = String(idx);
+  tr.dataset.rowSig = sig;
+  tr.setAttribute('aria-expanded', String(isExpanded));
+
+  // Checkbox cell (支持 Shift 连选，事件委托至 tbody)
+  const checkTd = createEl('td', 'col-check sticky-col');
+  const cb = document.createElement('input');
+  cb.type = 'checkbox';
+  cb.checked = isSelected;
+  cb.dataset.action = 'check';
+  cb.setAttribute('aria-label', `选择节点 ${result.proxyName}`);
+  checkTd.appendChild(cb);
+  tr.appendChild(checkTd);
+
+  // Expand indicator (仅点 ▸ 或节点名展开)
+  const expandTd = createEl('td', 'col-expand sticky-col', isExpanded ? '▾' : '▸');
+  expandTd.title = isExpanded ? '收起详情' : '展开详情';
+  expandTd.tabIndex = 0;
+  expandTd.dataset.action = 'expand';
+  tr.appendChild(expandTd);
+
+  tr.appendChild(createEl('td', 'col-index sticky-col', `${idx + 1}`));
+
+  const nameTd = createEl('td', 'node-name-cell col-name sticky-col');
+  nameTd.title = `${result.proxyName}（点击展开详情，右键更多操作）`;
+  nameTd.dataset.action = 'expand-name';
+  const nameWrap = createEl('div', 'node-name-wrap');
+  nameWrap.appendChild(createEl('span', 'node-name-text', result.proxyName));
+
+  const hoverActions = createEl('span', 'row-hover-actions');
+  const quickCopyBtn = createEl('button', 'row-icon-btn', '复制');
+  quickCopyBtn.type = 'button';
+  quickCopyBtn.title = '复制节点名';
+  quickCopyBtn.dataset.action = 'copy';
+  const quickRetestBtn = createEl('button', 'row-icon-btn', '复测');
+  quickRetestBtn.type = 'button';
+  quickRetestBtn.title = '单独复测此节点';
+  quickRetestBtn.dataset.action = 'retest';
+  quickRetestBtn.disabled = !canStartNewJob(appState.jobStatus) || !appState.backendUrl;
+  hoverActions.append(quickCopyBtn, quickRetestBtn);
+  nameWrap.appendChild(hoverActions);
+  nameTd.appendChild(nameWrap);
+  tr.appendChild(nameTd);
+
+  const typeTd = document.createElement('td');
+  typeTd.appendChild(createEl('span', 'proto-badge', result.proxyType));
+  tr.appendChild(typeTd);
+
+  const latencyTd = createEl('td', 'mono-metric');
+  if (isRetesting) {
+    latencyTd.appendChild(createEl('span', 'site-badge tone-testing', '复测中...'));
+  } else {
+    const latencyInfo = classifyLatencyBadge(result);
+    const latencyBadge = createEl('span', `site-badge tone-${latencyInfo.tone}`, latencyInfo.text);
+    if (latencyInfo.title) {
+      latencyBadge.title = latencyInfo.title;
+    }
+    latencyTd.appendChild(latencyBadge);
+  }
+  tr.appendChild(latencyTd);
+
+  // Region summary column
+  const regionTd = createEl('td', 'region-cell');
+  const { regions, multiRegion } = summarizeResultRegions(result);
+  if (regions.length > 0) {
+    const regBadge = createEl(
+      'span',
+      `site-badge ${multiRegion ? 'tone-multi' : 'tone-region'}`,
+      multiRegion ? `${regions.join('/')} 分流` : regions[0]
+    );
+    regBadge.title = multiRegion
+      ? `各平台识别国家不一致: ${regions.join(' / ')}`
+      : `识别国家: ${regions[0]}`;
+    regionTd.appendChild(regBadge);
+  } else {
+    regionTd.appendChild(createEl('span', 'site-badge tone-neutral', '—'));
+  }
+  tr.appendChild(regionTd);
+
+  // Site check columns
+  const siteMap = getSiteResultMap(result);
+  for (const site of sites) {
+    const td = document.createElement('td');
+    const siteRes = siteMap.get(site.id);
+    const badge = classifySiteBadge(siteRes, appState.cellDisplay);
+    const badgeEl = createEl('span', `site-badge tone-${badge.tone}`, `${badge.symbol} ${badge.text}`);
+    if (siteRes) {
+      const regText = siteRes.region ? `[${siteRes.region}] ` : '';
+      const latText = siteRes.latency_ms > 0 ? ` · ${siteRes.latency_ms}ms` : '';
+      badgeEl.title = `${site.name}: ${regText}${siteRes.detail}${latText}${siteRes.error ? ' - ' + siteRes.error : ''}`;
+    }
+    td.appendChild(badgeEl);
+    tr.appendChild(td);
+  }
+
+  if (mode !== 'fast') {
+    tr.appendChild(buildTransferCell(result.downloadSpeed, result.downloadError, 'download'));
+  }
+
+  if (mode === 'full') {
+    tr.appendChild(buildTransferCell(result.uploadSpeed, result.uploadError, 'upload'));
+  }
+
+  return tr;
+}
+
+function toggleRowExpand(proxyName) {
+  if (!proxyName) return;
+  if (appState.expandedNames.has(proxyName)) {
+    appState.expandedNames.delete(proxyName);
+  } else {
+    appState.expandedNames.add(proxyName);
+  }
+  renderTableBody();
+}
+
+function findResultByName(proxyName) {
+  return currentVisibleList.find((r) => r.proxyName === proxyName) || appState.results.find((r) => r.proxyName === proxyName);
+}
+
+function wireTableDelegation() {
+  if (!dom.tableBody || dom.tableBody.dataset.delegated === '1') return;
+  dom.tableBody.dataset.delegated = '1';
+
+  dom.tableBody.addEventListener('click', (e) => {
+    const actionEl = e.target.closest('[data-action]');
+    if (!actionEl) return;
+    const tr = actionEl.closest('tr.node-row');
+    const proxyName = tr?.dataset.proxyName;
+    if (!proxyName) return;
+    const action = actionEl.dataset.action;
+
+    if (action === 'check') {
+      e.stopPropagation();
+      const list = currentVisibleList;
+      const idx = Number(tr.dataset.index);
+      const targetChecked = Boolean(actionEl.checked);
+      if (e.shiftKey && appState.lastCheckedIndex >= 0 && appState.lastCheckedIndex < list.length && !Number.isNaN(idx)) {
+        const start = Math.min(appState.lastCheckedIndex, idx);
+        const end = Math.max(appState.lastCheckedIndex, idx);
+        for (let i = start; i <= end; i++) {
+          if (targetChecked) {
+            appState.selectedNames.add(list[i].proxyName);
+          } else {
+            appState.selectedNames.delete(list[i].proxyName);
+          }
+        }
+        renderTableBody();
+      } else {
+        if (targetChecked) {
+          appState.selectedNames.add(proxyName);
+        } else {
+          appState.selectedNames.delete(proxyName);
+        }
+      }
+      if (!Number.isNaN(idx)) appState.lastCheckedIndex = idx;
+      updateActionButtons();
+      renderTableHead();
+    } else if (action === 'expand' || action === 'expand-name') {
+      e.stopPropagation();
+      toggleRowExpand(proxyName);
+    } else if (action === 'copy') {
+      e.stopPropagation();
+      void window.desktopAPI.copyText(proxyName).then(() => {
+        showToast(`已复制: ${proxyName}`, 'ok');
+      });
+    } else if (action === 'retest') {
+      e.stopPropagation();
+      if (!actionEl.disabled) {
+        void handleStartTest({ targetNames: [proxyName], isRetest: true });
+      }
+    }
+  });
+
+  dom.tableBody.addEventListener('keydown', (e) => {
+    const actionEl = e.target.closest('[data-action="expand"]');
+    if (!actionEl) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      const proxyName = actionEl.closest('tr.node-row')?.dataset.proxyName;
+      toggleRowExpand(proxyName);
+    }
+  });
+
+  dom.tableBody.addEventListener('contextmenu', (e) => {
+    const tr = e.target.closest('tr.node-row:not(.pending-row)');
+    const proxyName = tr?.dataset.proxyName;
+    if (!proxyName) return;
+    const result = findResultByName(proxyName);
+    if (result) openRowContextMenu(e, result);
+  });
+}
+
 function renderTableBody() {
   const sites = getDisplayedSites();
+  const sitesKey = sites.map((s) => s.id).join(',');
   const mode = appState.mode;
   const list = getFilteredSortedResults();
+  currentVisibleList = list;
   syncFilterIndicators(list.length);
   const isBusy = appState.jobStatus === 'running' || appState.jobStatus === 'starting';
   const completedSet = new Set(appState.results.map((r) => r.proxyName));
@@ -1150,167 +1446,55 @@ function renderTableBody() {
 
   dom.emptyState.classList.add('hidden');
   const colSpan = 7 + sites.length + (mode !== 'fast' ? 1 : 0) + (mode === 'full' ? 1 : 0);
-  const frag = document.createDocumentFragment();
+
+  // Preserve keyboard focus across row updates/expansions
+  const activeEl = document.activeElement;
+  let focusRestore = null;
+  if (activeEl && dom.tableBody.contains(activeEl)) {
+    const activeTr = activeEl.closest('tr.node-row');
+    const activeAction = activeEl.dataset?.action;
+    if (activeTr?.dataset.proxyName && activeAction) {
+      focusRestore = { proxyName: activeTr.dataset.proxyName, action: activeAction };
+    }
+  }
+
+  // Index existing DOM rows for in-place incremental reconciliation
+  const existingRows = new Map();
+  const existingDetails = new Map();
+  for (const child of Array.from(dom.tableBody.children)) {
+    if (child.dataset.detailFor) {
+      existingDetails.set(child.dataset.detailFor, child);
+    } else if (child.dataset.proxyName && child.classList.contains('node-row') && !child.classList.contains('pending-row')) {
+      existingRows.set(child.dataset.proxyName, child);
+    }
+  }
+
+  const desiredNodes = [];
 
   list.forEach((result, idx) => {
     const isExpanded = appState.expandedNames.has(result.proxyName);
-    const tr = createEl('tr', `node-row${isExpanded ? ' expanded' : ''}`);
-    tr.setAttribute('aria-expanded', String(isExpanded));
+    const isSelected = appState.selectedNames.has(result.proxyName);
+    const isRetesting = isBusy && appState.isRetest && appState.retestingNames.has(result.proxyName);
+    const sig = computeRowSignature(result, idx, isExpanded, isSelected, isBusy, isRetesting, appState.cellDisplay, mode, sitesKey);
 
-    const toggleExpand = () => {
-      if (appState.expandedNames.has(result.proxyName)) {
-        appState.expandedNames.delete(result.proxyName);
-      } else {
-        appState.expandedNames.add(result.proxyName);
-      }
-      renderTableBody();
-    };
-
-    // Checkbox cell (支持 Shift 连选)
-    const checkTd = createEl('td', 'col-check sticky-col');
-    const cb = document.createElement('input');
-    cb.type = 'checkbox';
-    cb.checked = appState.selectedNames.has(result.proxyName);
-    cb.setAttribute('aria-label', `选择节点 ${result.proxyName}`);
-    cb.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const targetChecked = cb.checked;
-      if (e.shiftKey && appState.lastCheckedIndex >= 0 && appState.lastCheckedIndex < list.length) {
-        const start = Math.min(appState.lastCheckedIndex, idx);
-        const end = Math.max(appState.lastCheckedIndex, idx);
-        for (let i = start; i <= end; i++) {
-          if (targetChecked) {
-            appState.selectedNames.add(list[i].proxyName);
-          } else {
-            appState.selectedNames.delete(list[i].proxyName);
-          }
-        }
-        renderTableBody();
-      } else {
-        if (targetChecked) {
-          appState.selectedNames.add(result.proxyName);
-        } else {
-          appState.selectedNames.delete(result.proxyName);
-        }
-      }
-      appState.lastCheckedIndex = idx;
-      updateActionButtons();
-      renderTableHead();
-    });
-    checkTd.appendChild(cb);
-    tr.appendChild(checkTd);
-
-    // Expand indicator (仅点 ▸ 或节点名展开)
-    const expandTd = createEl('td', 'col-expand sticky-col', isExpanded ? '▾' : '▸');
-    expandTd.title = isExpanded ? '收起详情' : '展开详情';
-    expandTd.tabIndex = 0;
-    expandTd.addEventListener('click', (e) => {
-      e.stopPropagation();
-      toggleExpand();
-    });
-    expandTd.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        toggleExpand();
-      }
-    });
-    tr.appendChild(expandTd);
-
-    tr.addEventListener('contextmenu', (e) => openRowContextMenu(e, result));
-
-    tr.appendChild(createEl('td', 'col-index sticky-col', `${idx + 1}`));
-
-    const nameTd = createEl('td', 'node-name-cell col-name sticky-col');
-    nameTd.title = `${result.proxyName}（点击展开详情，右键更多操作）`;
-    const nameWrap = createEl('div', 'node-name-wrap');
-    const nameText = createEl('span', 'node-name-text', result.proxyName);
-    nameWrap.appendChild(nameText);
-
-    const hoverActions = createEl('span', 'row-hover-actions');
-    const quickCopyBtn = createEl('button', 'row-icon-btn', '复制');
-    quickCopyBtn.type = 'button';
-    quickCopyBtn.title = '复制节点名';
-    quickCopyBtn.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      await window.desktopAPI.copyText(result.proxyName);
-      showToast(`已复制: ${result.proxyName}`, 'ok');
-    });
-    const quickRetestBtn = createEl('button', 'row-icon-btn', '复测');
-    quickRetestBtn.type = 'button';
-    quickRetestBtn.title = '单独复测此节点';
-    quickRetestBtn.disabled = !canStartNewJob(appState.jobStatus) || !appState.backendUrl;
-    quickRetestBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      void handleStartTest({ targetNames: [result.proxyName], isRetest: true });
-    });
-    hoverActions.append(quickCopyBtn, quickRetestBtn);
-    nameWrap.appendChild(hoverActions);
-    nameTd.appendChild(nameWrap);
-    nameTd.addEventListener('click', (e) => {
-      e.stopPropagation();
-      toggleExpand();
-    });
-    tr.appendChild(nameTd);
-
-    const typeTd = document.createElement('td');
-    typeTd.appendChild(createEl('span', 'proto-badge', result.proxyType));
-    tr.appendChild(typeTd);
-
-    const latencyTd = createEl('td', 'mono-metric');
-    const latencyInfo = classifyLatencyBadge(result);
-    const latencyBadge = createEl('span', `site-badge tone-${latencyInfo.tone}`, latencyInfo.text);
-    if (latencyInfo.title) {
-      latencyBadge.title = latencyInfo.title;
-    }
-    latencyTd.appendChild(latencyBadge);
-    tr.appendChild(latencyTd);
-
-    // Region summary column
-    const regionTd = createEl('td', 'region-cell');
-    const { regions, multiRegion } = summarizeResultRegions(result);
-    if (regions.length > 0) {
-      const regBadge = createEl(
-        'span',
-        `site-badge ${multiRegion ? 'tone-multi' : 'tone-region'}`,
-        multiRegion ? `${regions.join('/')} 分流` : regions[0]
-      );
-      regBadge.title = multiRegion
-        ? `各平台识别国家不一致: ${regions.join(' / ')}`
-        : `识别国家: ${regions[0]}`;
-      regionTd.appendChild(regBadge);
+    let tr = existingRows.get(result.proxyName);
+    if (tr && tr.dataset.rowSig === sig) {
+      existingRows.delete(result.proxyName);
     } else {
-      regionTd.appendChild(createEl('span', 'site-badge tone-neutral', '—'));
+      tr = buildNodeRow(result, idx, sites, mode, isExpanded, isSelected, isBusy, isRetesting, sig);
     }
-    tr.appendChild(regionTd);
-
-    // Site check columns
-    const siteMap = getSiteResultMap(result);
-    for (const site of sites) {
-      const td = document.createElement('td');
-      const siteRes = siteMap.get(site.id);
-      const badge = classifySiteBadge(siteRes, appState.cellDisplay);
-      const badgeEl = createEl('span', `site-badge tone-${badge.tone}`, `${badge.symbol} ${badge.text}`);
-      if (siteRes) {
-        const regText = siteRes.region ? `[${siteRes.region}] ` : '';
-        const latText = siteRes.latency_ms > 0 ? ` · ${siteRes.latency_ms}ms` : '';
-        badgeEl.title = `${site.name}: ${regText}${siteRes.detail}${latText}${siteRes.error ? ' - ' + siteRes.error : ''}`;
-      }
-      td.appendChild(badgeEl);
-      tr.appendChild(td);
-    }
-
-    if (mode !== 'fast') {
-      tr.appendChild(buildTransferCell(result.downloadSpeed, result.downloadError, 'download'));
-    }
-
-    if (mode === 'full') {
-      tr.appendChild(buildTransferCell(result.uploadSpeed, result.uploadError, 'upload'));
-    }
-
-    frag.appendChild(tr);
+    desiredNodes.push(tr);
 
     if (isExpanded) {
-      frag.appendChild(buildDetailRow(result, colSpan));
+      let detailTr = existingDetails.get(result.proxyName);
+      if (detailTr && detailTr.dataset.detailSig === sig) {
+        existingDetails.delete(result.proxyName);
+      } else {
+        detailTr = buildDetailRow(result, colSpan);
+        detailTr.dataset.detailFor = result.proxyName;
+        detailTr.dataset.detailSig = sig;
+      }
+      desiredNodes.push(detailTr);
     }
   });
 
@@ -1348,7 +1532,7 @@ function renderTableBody() {
         )
       );
       tr.appendChild(statusTd);
-      frag.appendChild(tr);
+      desiredNodes.push(tr);
     });
   }
 
@@ -1364,11 +1548,34 @@ function renderTableBody() {
     wrap.appendChild(clearBtn);
     td.appendChild(wrap);
     emptyRow.appendChild(td);
-    frag.appendChild(emptyRow);
+    desiredNodes.push(emptyRow);
   }
 
-  dom.tableBody.innerHTML = '';
-  dom.tableBody.appendChild(frag);
+  // Reconcile children in place without wiping unchanged rows
+  const desiredSet = new Set(desiredNodes);
+  for (const child of Array.from(dom.tableBody.children)) {
+    if (!desiredSet.has(child)) {
+      child.remove();
+    }
+  }
+  let cursor = dom.tableBody.firstChild;
+  for (const node of desiredNodes) {
+    if (node === cursor) {
+      cursor = cursor.nextSibling;
+    } else {
+      dom.tableBody.insertBefore(node, cursor);
+    }
+  }
+
+  if (focusRestore) {
+    const targetRow = dom.tableBody.querySelector(
+      `tr.node-row[data-proxy-name="${CSS.escape(focusRestore.proxyName)}"]`
+    );
+    const targetEl = targetRow?.querySelector(`[data-action="${focusRestore.action}"]`);
+    if (targetEl && document.activeElement !== targetEl) {
+      targetEl.focus({ preventScroll: true });
+    }
+  }
 }
 
 function buildDetailRow(result, colSpan) {
@@ -1707,14 +1914,22 @@ function updateActionButtons() {
   dom.retestBtn.disabled = isBusy || !appState.backendUrl || scope.names.length === 0;
   dom.retestBtn.textContent = scope.isSelected
     ? `复测选中 (${scope.names.length})`
-    : `复测全部可见 (${scope.names.length})`;
+    : `复测 (${scope.names.length})`;
+  dom.retestBtn.title = scope.isSelected
+    ? `复测选中的 ${scope.names.length} 个节点`
+    : `复测全部可见的 ${scope.names.length} 个节点`;
 
   dom.exportBtn.disabled = isBusy || !hasResults || scope.names.length === 0;
   dom.exportBtn.textContent = hasResults
     ? scope.isSelected
       ? `导出选中 (${scope.names.length})`
-      : `导出全部可见 (${scope.names.length})`
-    : '导出结果';
+      : `导出 (${scope.names.length})`
+    : '导出';
+  dom.exportBtn.title = hasResults
+    ? scope.isSelected
+      ? `导出选中的 ${scope.names.length} 个节点`
+      : `导出全部可见的 ${scope.names.length} 个节点`
+    : '暂无可导出的测速结果';
 
   updateSelectionNotice();
 }
@@ -1737,12 +1952,11 @@ function closeEventStream() {
 function openPreviewModal() {
   dom.previewSearchInput.value = '';
   renderPreviewModalBody();
-  dom.previewModal.classList.remove('hidden');
-  dom.previewSearchInput.focus();
+  modalFocus.open(dom.previewModal, dom.previewSearchInput);
 }
 
 function closePreviewModal() {
-  dom.previewModal.classList.add('hidden');
+  modalFocus.close(dom.previewModal);
 }
 
 function renderPreviewModalBody() {
@@ -1821,21 +2035,32 @@ async function handlePreviewProxies() {
 function renderSettledJobUI() {
   appState.isStopping = false;
   appState.pendingProxies = [];
+  appState.retestingNames.clear();
   renderProgressAndStats();
   renderQuickFilterChips();
   renderTableHead();
   flushTableRender();
   updateActionButtons();
+  if (appState.jobStatus === 'completed') {
+    announceLive(dom.jobStatusLive, `测速完成，共 ${appState.completedCount} 个节点`);
+  } else if (appState.jobStatus === 'cancelled') {
+    announceLive(dom.jobStatusLive, `测速已停止，已完成 ${appState.completedCount} 个节点`);
+  } else if (appState.jobStatus === 'failed') {
+    announceLive(dom.jobStatusLive, '测速失败，请查看错误提示');
+  }
 }
 
 function applyIncomingResultItem(item) {
   if (!item) return;
   if (appState.isRetest) {
     appState.results = upsertResultItem(appState.results, item, appState.retestMode);
+    appState.retestingNames.delete(item.proxyName);
+    resultsVersion++;
   } else {
     const exists = appState.results.some((r) => r.proxyName === item.proxyName);
     if (!exists) {
       appState.results.push(item);
+      resultsVersion++;
     }
   }
 }
@@ -1845,7 +2070,9 @@ function applySnapshotResponse(snap) {
   if (appState.isRetest) {
     for (const item of Array.isArray(snap.results) ? snap.results : []) {
       appState.results = upsertResultItem(appState.results, item, appState.retestMode);
+      appState.retestingNames.delete(item.proxyName);
     }
+    resultsVersion++;
     if (snap.status) appState.jobStatus = snap.status;
     if (typeof snap.total === 'number') appState.totalCount = snap.total;
     if (typeof snap.completed === 'number') appState.completedCount = snap.completed;
@@ -1853,6 +2080,7 @@ function applySnapshotResponse(snap) {
     return;
   }
   applyJobSnapshot(appState, snap);
+  resultsVersion++;
 }
 
 function handleStreamEvent(eventName, payload) {
@@ -2044,10 +2272,12 @@ async function handleStartTest(options = {}) {
   if (isRetest) {
     appState.mode = mergeResultModes(appState.mode, requestedMode);
     appState.hasRetested = true;
+    appState.retestingNames = new Set(targetNames);
     appState.activeSitesForResults = mergeDisplaySiteTargets(appState.activeSitesForResults, enabledSites);
   } else {
     appState.mode = requestedMode;
     appState.hasRetested = false;
+    appState.retestingNames.clear();
     appState.currentHistoryId = null;
     appState.results = [];
     appState.pendingProxies = [];
@@ -2109,7 +2339,7 @@ async function handleStartTest(options = {}) {
         uploadSizeMb: Number(dom.uploadSizeInput.value) || 10,
         timeoutSec: Number(dom.timeoutInput.value) || 5,
         uploadTimeoutSec: Number(dom.uploadTimeoutInput.value) || 15,
-        maxLatencyMs: Math.round((Number(dom.latencyTimeoutInput.value) || 2) * 1000),
+        maxLatencyMs: Math.round((Number(dom.latencyTimeoutInput.value) || 4) * 1000),
         nodeConcurrent: Number(dom.nodeConcurrentInput.value) || 6,
         concurrent: 4,
         sites: appState.sites,
@@ -2141,6 +2371,10 @@ async function handleStartTest(options = {}) {
     appState.totalCount = job.total;
     appState.completedCount = job.completed;
     appState.jobStartedAt = Date.now();
+    announceLive(
+      dom.jobStatusLive,
+      appState.isRetest ? `开始复测 ${job.total} 个节点` : `开始测速，共 ${job.total} 个节点`
+    );
     updateActionButtons();
     renderProgressAndStats();
 
@@ -2252,11 +2486,11 @@ function openExportModal() {
   }
   syncExportModalHints();
   setExportButtonsBusy(false);
-  dom.exportModal.classList.remove('hidden');
+  modalFocus.open(dom.exportModal, dom.exportCsvBtn);
 }
 
 function closeExportModal() {
-  dom.exportModal.classList.add('hidden');
+  modalFocus.close(dom.exportModal);
 }
 
 async function requestExportYamlFromBackend(namesToExport) {
@@ -2434,11 +2668,11 @@ function closeProfilesDropdown() {
 
 function openHistoryModal() {
   renderHistoryModalList();
-  dom.historyModal.classList.remove('hidden');
+  modalFocus.open(dom.historyModal, dom.closeHistoryModalBtn);
 }
 
 function closeHistoryModal() {
-  dom.historyModal.classList.add('hidden');
+  modalFocus.close(dom.historyModal);
 }
 
 async function openAboutModal() {
@@ -2474,11 +2708,11 @@ async function openAboutModal() {
   if (appState.lastUpdateResult) {
     renderUpdateCheckResult(appState.lastUpdateResult);
   }
-  dom.aboutModal?.classList.remove('hidden');
+  modalFocus.open(dom.aboutModal, dom.closeAboutModalBtn);
 }
 
 function closeAboutModal() {
-  dom.aboutModal?.classList.add('hidden');
+  modalFocus.close(dom.aboutModal);
 }
 
 function renderUpdateCheckResult(res) {
@@ -2491,7 +2725,9 @@ function renderUpdateCheckResult(res) {
     return;
   }
   appState.latestReleaseUrl = res.releaseUrl || '';
-  dom.updateAvailableDot?.classList.toggle('hidden', !res.hasUpdate);
+  const isSkipped = Boolean(res.hasUpdate && res.latestVersion && res.latestVersion === appState.skippedUpdateVersion);
+  dom.updateAvailableDot?.classList.toggle('hidden', !res.hasUpdate || isSkipped);
+  syncMoreMenuDot();
   const dateStr = res.publishedAt ? new Date(res.publishedAt).toLocaleDateString() : '';
   if (res.hasUpdate) {
     dom.aboutUpdateStatus.className = 'about-update-status has-update';
@@ -2511,6 +2747,39 @@ function renderUpdateCheckResult(res) {
   }
 }
 
+function openUpdatePromptModal(res) {
+  if (!dom.updatePromptModal || !res) return;
+  const dateStr = res.publishedAt ? new Date(res.publishedAt).toLocaleDateString() : '';
+  if (dom.updatePromptTitle) {
+    dom.updatePromptTitle.textContent = `发现新版本 v${res.latestVersion}`;
+  }
+  if (dom.updatePromptSubtitle) {
+    dom.updatePromptSubtitle.textContent = `当前版本 v${res.currentVersion}${dateStr ? ` · 发布于 ${dateStr}` : ''}`;
+  }
+  if (res.notes && dom.updatePromptNotes) {
+    dom.updatePromptNotes.textContent = res.notes;
+    dom.updatePromptNotes.classList.remove('hidden');
+  } else {
+    dom.updatePromptNotes?.classList.add('hidden');
+  }
+  modalFocus.open(dom.updatePromptModal, dom.confirmUpdateBtn);
+}
+
+function closeUpdatePromptModal() {
+  modalFocus.close(dom.updatePromptModal);
+}
+
+function hasAnyOpenModal() {
+  return !(
+    dom.addSiteModal.classList.contains('hidden') &&
+    dom.previewModal.classList.contains('hidden') &&
+    dom.exportModal.classList.contains('hidden') &&
+    dom.historyModal.classList.contains('hidden') &&
+    (!dom.aboutModal || dom.aboutModal.classList.contains('hidden')) &&
+    (!dom.updatePromptModal || dom.updatePromptModal.classList.contains('hidden'))
+  );
+}
+
 async function handleCheckUpdate({ silent = false } = {}) {
   if (!window.desktopAPI?.checkUpdate) return;
   if (!silent && dom.checkUpdateBtn && dom.aboutUpdateStatus) {
@@ -2528,7 +2797,10 @@ async function handleCheckUpdate({ silent = false } = {}) {
     if (res && res.ok) {
       renderUpdateCheckResult(res);
       if (silent && res.hasUpdate) {
-        showToast(`发现新版本 v${res.latestVersion}，点击顶栏「关于」查看详情并下载`, 'ok', 5000);
+        const isSkipped = Boolean(res.latestVersion && res.latestVersion === appState.skippedUpdateVersion);
+        if (!isSkipped && !hasAnyOpenModal()) {
+          openUpdatePromptModal(res);
+        }
       }
     } else if (!silent) {
       renderUpdateCheckResult(res);
@@ -2629,12 +2901,11 @@ function openAddSiteModal() {
   dom.siteNameInput.value = '';
   dom.siteUrlInput.value = '';
   dom.siteMethodSelect.value = 'GET';
-  dom.addSiteModal.classList.remove('hidden');
-  dom.siteNameInput.focus();
+  modalFocus.open(dom.addSiteModal, dom.siteNameInput);
 }
 
 function closeAddSiteModal() {
-  dom.addSiteModal.classList.add('hidden');
+  modalFocus.close(dom.addSiteModal);
 }
 
 function handleConfirmAddSite() {
@@ -2883,17 +3154,44 @@ function wireEvents() {
     savePreferences();
   });
 
+  dom.moreMenuBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isHidden = dom.moreMenuDropdown?.classList.contains('hidden');
+    if (isHidden) {
+      closeProfilesDropdown();
+      dom.moreMenuDropdown?.classList.remove('hidden');
+      dom.moreMenuBtn?.setAttribute('aria-expanded', 'true');
+    } else {
+      closeMoreMenu();
+    }
+  });
+  document.addEventListener('click', (e) => {
+    if (dom.moreMenuWrap && !dom.moreMenuWrap.contains(e.target)) {
+      closeMoreMenu();
+    }
+  });
+
   dom.toggleAdvancedBtn.addEventListener('click', () => {
+    closeMoreMenu();
     dom.advancedPanel.classList.toggle('hidden');
   });
 
-  dom.previewBtn.addEventListener('click', handlePreviewProxies);
+  dom.previewBtn.addEventListener('click', () => {
+    closeMoreMenu();
+    void handlePreviewProxies();
+  });
   dom.startBtn.addEventListener('click', () => void handleStartTest());
   dom.retestBtn.addEventListener('click', handleRetestScope);
   dom.stopBtn.addEventListener('click', handleStopTest);
   dom.exportBtn.addEventListener('click', openExportModal);
-  dom.historyBtn.addEventListener('click', openHistoryModal);
-  dom.aboutBtn?.addEventListener('click', () => void openAboutModal());
+  dom.historyBtn.addEventListener('click', () => {
+    closeMoreMenu();
+    openHistoryModal();
+  });
+  dom.aboutBtn?.addEventListener('click', () => {
+    closeMoreMenu();
+    void openAboutModal();
+  });
   dom.closeAboutModalBtn?.addEventListener('click', closeAboutModal);
   dom.aboutModal?.addEventListener('click', (e) => {
     if (e.target === dom.aboutModal) closeAboutModal();
@@ -2906,6 +3204,28 @@ function wireEvents() {
   dom.aboutDownloadUpdateBtn?.addEventListener('click', () => {
     const url = appState.latestReleaseUrl || appState.aboutInfo?.releasesUrl || 'https://github.com/yin-hen/clash-speedtest-desktop/releases';
     window.desktopAPI?.openExternalUrl?.(url);
+  });
+  dom.closeUpdatePromptBtn?.addEventListener('click', closeUpdatePromptModal);
+  dom.updatePromptModal?.addEventListener('click', (e) => {
+    if (e.target === dom.updatePromptModal) closeUpdatePromptModal();
+  });
+  dom.confirmUpdateBtn?.addEventListener('click', () => {
+    const url = appState.latestReleaseUrl || appState.aboutInfo?.releasesUrl || 'https://github.com/yin-hen/clash-speedtest-desktop/releases';
+    window.desktopAPI?.openExternalUrl?.(url);
+    closeUpdatePromptModal();
+  });
+  dom.skipUpdateBtn?.addEventListener('click', () => {
+    const ver = appState.lastUpdateResult?.latestVersion || '';
+    if (ver) {
+      appState.skippedUpdateVersion = ver;
+      savePreferences();
+    }
+    dom.updateAvailableDot?.classList.add('hidden');
+    syncMoreMenuDot();
+    closeUpdatePromptModal();
+    if (ver) {
+      showToast(`已跳过 v${ver}，后续新版本仍会提醒`, 'ok');
+    }
   });
   dom.aboutOpenRepoBtn?.addEventListener('click', () => {
     window.desktopAPI?.openExternalUrl?.(appState.aboutInfo?.repoUrl || 'https://github.com/yin-hen/clash-speedtest-desktop');
@@ -2936,10 +3256,23 @@ function wireEvents() {
     });
   }
 
-  dom.searchInput.addEventListener('input', () => {
-    appState.searchText = dom.searchInput.value;
+  bindMenuKeyboardNav(dom.moreMenuDropdown, dom.moreMenuBtn, closeMoreMenu);
+  bindMenuKeyboardNav(dom.profilesDropdown, dom.pickRecentBtn, closeProfilesDropdown);
+  bindMenuKeyboardNav(dom.rowContextMenu, null, closeRowContextMenu);
+  wireTableDelegation();
+
+  debouncedSearchRender = debounce(() => {
     renderTableBody();
     updateActionButtons();
+  }, 150);
+
+  dom.searchInput.addEventListener('input', () => {
+    appState.searchText = dom.searchInput.value;
+    if (!appState.searchText) {
+      debouncedSearchRender.flush();
+    } else {
+      debouncedSearchRender();
+    }
   });
 
   // Preview modal events
@@ -3023,12 +3356,10 @@ function wireEvents() {
   });
 
   window.addEventListener('keydown', (e) => {
-    const noModalOpen =
-      dom.addSiteModal.classList.contains('hidden') &&
-      dom.previewModal.classList.contains('hidden') &&
-      dom.exportModal.classList.contains('hidden') &&
-      dom.historyModal.classList.contains('hidden') &&
-      (!dom.aboutModal || dom.aboutModal.classList.contains('hidden'));
+    if (modalFocus.handleTabKey(e)) {
+      return;
+    }
+    const noModalOpen = !hasAnyOpenModal();
     const activeTag = (document.activeElement?.tagName || '').toLowerCase();
     const isTyping =
       activeTag === 'input' ||
@@ -3039,6 +3370,7 @@ function wireEvents() {
     if (e.key === 'Escape') {
       closeRowContextMenu();
       closeProfilesDropdown();
+      closeMoreMenu();
       if (streamingMenuOpen) {
         streamingMenuOpen = false;
         const menu = document.querySelector('#streamingSitesWrap .streaming-dropdown');
@@ -3049,6 +3381,7 @@ function wireEvents() {
       closeExportModal();
       closeHistoryModal();
       closeAboutModal();
+      closeUpdatePromptModal();
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && noModalOpen) {
       e.preventDefault();
       dom.searchInput?.focus();

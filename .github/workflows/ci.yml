@@ -41,6 +41,7 @@ jobs:
           node --check preload.js
           node --check profiles.cjs
           node --check renderer/state.js
+          node --check renderer/a11y.js
           node --check renderer/app.js
       - name: Run unit tests
         run: npm test

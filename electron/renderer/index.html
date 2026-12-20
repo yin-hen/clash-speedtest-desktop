@@ -18,13 +18,19 @@
         </div>
         <div class="header-actions">
           <button id="toggleConfigAreaBtn" type="button" class="btn btn-sm" title="折叠或展开顶部配置与检测网站区域">收起配置 ▴</button>
-          <button id="themeToggleBtn" type="button" class="btn btn-sm" title="切换界面主题（跟随系统 / 浅色 / 深色）">主题: 自动</button>
-          <button id="aboutBtn" type="button" class="btn btn-sm" title="关于软件、检查更新与 GitHub 地址">关于<span id="updateAvailableDot" class="modified-dot hidden" title="发现新版本"></span></button>
-          <button id="historyBtn" type="button" class="btn btn-sm">历史记录</button>
-          <button id="toggleAdvancedBtn" type="button" class="btn btn-sm">高级参数<span id="advancedModifiedDot" class="modified-dot hidden" title="已修改非默认参数"></span></button>
-          <button id="previewBtn" type="button" class="btn btn-sm">预览节点</button>
-          <button id="exportBtn" type="button" class="btn btn-sm" disabled>导出结果</button>
-          <button id="retestBtn" type="button" class="btn btn-sm hidden" disabled>复测选中</button>
+          <button id="exportBtn" type="button" class="btn btn-sm" disabled>导出</button>
+          <button id="retestBtn" type="button" class="btn btn-sm hidden" disabled>复测</button>
+          <div id="moreMenuWrap" class="header-more-wrap">
+            <button id="moreMenuBtn" type="button" class="btn btn-sm" aria-haspopup="menu" aria-expanded="false" title="预览节点、历史记录、高级参数、主题与关于">更多 ▾<span id="moreMenuDot" class="modified-dot hidden" title="有新版本或已修改高级参数"></span></button>
+            <div id="moreMenuDropdown" class="config-dropdown header-more-menu hidden" role="menu">
+              <button id="previewBtn" type="button" class="dropdown-item menu-action-item" role="menuitem">预览节点</button>
+              <button id="historyBtn" type="button" class="dropdown-item menu-action-item" role="menuitem">历史记录</button>
+              <button id="toggleAdvancedBtn" type="button" class="dropdown-item menu-action-item" role="menuitem">高级参数<span id="advancedModifiedDot" class="modified-dot hidden" title="已修改非默认参数"></span></button>
+              <div class="dropdown-divider" role="separator"></div>
+              <button id="themeToggleBtn" type="button" class="dropdown-item menu-action-item" role="menuitem" title="切换界面主题（跟随系统 / 浅色 / 深色）">主题: 自动</button>
+              <button id="aboutBtn" type="button" class="dropdown-item menu-action-item" role="menuitem" title="关于软件、检查更新与 GitHub 地址">关于<span id="updateAvailableDot" class="modified-dot hidden" title="发现新版本"></span></button>
+            </div>
+          </div>
           <button id="startBtn" type="button" class="btn btn-primary">开始测速</button>
           <button id="stopBtn" type="button" class="btn btn-danger hidden" disabled>停止测速</button>
         </div>
@@ -90,7 +96,7 @@
         </div>
         <div class="field-group">
           <label for="latencyTimeoutInput">基准延迟超时 (秒)</label>
-          <input id="latencyTimeoutInput" type="number" min="0.5" max="30" step="0.5" value="2" class="input input-mono" />
+          <input id="latencyTimeoutInput" type="number" min="0.5" max="30" step="0.5" value="4" class="input input-mono" />
         </div>
         <div class="field-group">
           <label for="timeoutInput">下载与站点超时 (秒)</label>
@@ -140,7 +146,8 @@
       </div>
     </header>
 
-    <section class="status-bar" aria-live="polite">
+    <section class="status-bar">
+      <div id="jobStatusLive" class="sr-only" aria-live="polite" aria-atomic="true"></div>
       <div class="progress-group">
         <div class="progress-track">
           <div id="progressFill" class="progress-fill"></div>
@@ -358,6 +365,27 @@
 
       <div class="modal-actions">
         <button id="closeAboutModalBtn" type="button" class="btn">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Update Available Prompt Modal -->
+  <div id="updatePromptModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="updatePromptTitle">
+    <div class="modal-card update-prompt-card">
+      <div class="about-hero-title">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <div>
+          <h3 id="updatePromptTitle">发现新版本</h3>
+          <div id="updatePromptSubtitle" class="modal-subtitle"></div>
+        </div>
+      </div>
+      <pre id="updatePromptNotes" class="about-update-notes hidden"></pre>
+      <div class="modal-actions update-prompt-actions">
+        <button id="skipUpdateBtn" type="button" class="btn btn-sm">跳过此版本</button>
+        <div class="update-prompt-right">
+          <button id="closeUpdatePromptBtn" type="button" class="btn btn-sm">关闭</button>
+          <button id="confirmUpdateBtn" type="button" class="btn btn-sm btn-primary">前往更新 ↗</button>
+        </div>
       </div>
     </div>
   </div>
