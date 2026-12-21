@@ -43,7 +43,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	return wails.Run(&options.App{
+	return wails.Run(application(d, dir, assets))
+}
+
+func application(d *Desktop, dir string, assets fs.FS) *options.App {
+	return &options.App{
 		Title: "MihomoLens · 节点测速", Width: 1320, Height: 840, MinWidth: 780, MinHeight: 540,
 		AssetServer: &assetserver.Options{Assets: assets}, BackgroundColour: options.NewRGB(247, 249, 251),
 		Windows:     &winopts.Options{WebviewUserDataPath: filepath.Join(dir, "WebView"), WindowClassName: "MihomoLens"},
@@ -51,5 +55,5 @@ func run() error {
 		OnStartup:   func(ctx context.Context) { d.ctx = ctx },
 		OnShutdown:  func(context.Context) { d.session.Stop("") },
 		Bind:        []interface{}{d},
-	})
+	}
 }
