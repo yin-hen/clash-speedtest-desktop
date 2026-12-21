@@ -7,7 +7,7 @@ import { AxeBuilder } from '@axe-core/playwright'
 const server = createServer((req, res) => {
   const file = basename(req.url)
   const types = { '.js': 'text/javascript', '.css': 'text/css' }
-  if (req.url === '/') {
+  if (req.url === '/' || req.url === '/?layout') {
     res.setHeader('Content-type', 'text/html; charset=utf-8')
     return res.end(
       readFileSync('dist/index.html', 'utf8').replace('<head>', '<head><script src="/fixture.js"></script>'),
@@ -93,6 +93,8 @@ try {
   await page.setViewportSize({ width: 780, height: 540 })
   await page.emulateMedia({ colorScheme: 'dark' })
   await snap('small')
+  assert.ok(await page.locator('.source .alias').evaluate((el) => el.scrollWidth > el.clientWidth))
+  assert.ok(await page.locator('header').evaluate((el) => el.scrollWidth <= el.clientWidth))
   assert.ok(await page.locator('body').evaluate((e) => e.scrollWidth <= innerWidth))
   await btn('开始测速').click()
   await btn('停止测速').click()
@@ -100,6 +102,50 @@ try {
   await page.getByTitle('历史记录').click()
   await page.locator('dialog .entry').first().click()
   await page.getByText('历史记录', { exact: true }).last().waitFor()
+  await page.setViewportSize({ width: 1305, height: 803 })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.goto('http://127.0.0.1:' + server.address().port + '/?layout')
+  await btn('开始测速').click()
+  await page.locator('.summary').getByText('已完成', { exact: true }).waitFor()
+  await page.locator('tr.record').first().waitFor()
+  const density = await page.locator('.scroll').evaluate((view) => {
+    const bounds = view.getBoundingClientRect()
+    const top = view.querySelector('thead th').getBoundingClientRect()
+    const rows = Array.from(view.querySelectorAll('tr.record'), (r) => r.getBoundingClientRect())
+    return {
+      headerY: top.y,
+      firstRow: rows[0].top,
+      rowHeight: rows[0].height,
+      fullRows: rows.filter(
+        (r) => r.top >= top.bottom && r.bottom <= bounds.top + view.clientTop + view.clientHeight,
+      ).length,
+    }
+  })
+  console.log('55 nodes / 7 sites', density)
+
+  assert.ok(density.headerY <= 120, 'Space above table exceeded 120px')
+  assert.equal(density.rowHeight, 36)
+  assert.ok(density.fullRows >= 16, 'Expected at least 16 complete rows')
+  await snap('layout')
+  await btn('管理检测站点，已启用 7 个').click()
+  await page.getByRole('dialog').getByLabel('YouTube').uncheck()
+  await page.keyboard.press('Escape')
+  await btn('管理检测站点，已启用 6 个').waitFor()
+  await btn('完整').click()
+  await page.getByRole('checkbox', { name: '全选当前列表' }).check()
+  await search.fill('Tokyo')
+  for (const width of [1440, 1305, 1211, 1101, 1024, 921, 900, 780]) {
+    await page.setViewportSize({ width, height: width < 920 ? 540 : 803 })
+    const overflow = await page
+      .locator('header,.toolbar,.tools,footer')
+      .evaluateAll((bars) =>
+        bars
+          .filter((b) => b.scrollWidth > b.clientWidth + 1)
+          .map((b) => [b.className || b.tagName, b.scrollWidth, b.clientWidth]),
+      )
+    assert.deepEqual(overflow, [], 'Controls overflow at ' + width + 'px: ' + JSON.stringify(overflow))
+    if (width === 780) await snap('narrow-active')
+  }
   assert.deepEqual(errors, [])
   console.log('UI OK')
 } finally {

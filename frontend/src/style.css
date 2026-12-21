@@ -191,10 +191,36 @@ footer,
   margin: 0 6px;
 }
 header {
-  padding: 0 24px;
-  min-height: 64px;
+  padding: 10px 16px;
+  min-height: 54px;
+  gap: 16px;
   background: var(--panel);
   border-bottom: 1px solid var(--line);
+}
+.brand {
+  flex: none;
+  gap: 7px;
+}
+.brand h1 {
+  font-size: 19px;
+}
+.utilities {
+  gap: 3px;
+  margin-left: auto;
+}
+.configline {
+  flex: 1;
+  min-width: 0;
+  max-width: 760px;
+}
+.sites-btn span {
+  font-size: 12px;
+  color: var(--accent);
+  font-weight: 600;
+}
+header .primary {
+  height: 34px;
+  padding-inline: 15px;
 }
 .mark {
   display: grid;
@@ -202,11 +228,9 @@ header {
   border-radius: 9px;
   background: #007a68;
   color: white;
-  width: 34px;
-  height: 34px;
-  margin-right: 2px;
+  width: 30px;
+  height: 30px;
 }
-.version,
 .protocol,
 kbd {
   font-size: 11px;
@@ -220,8 +244,8 @@ main {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 14px;
-  padding: 16px 20px;
+  gap: 8px;
+  padding: 10px 12px;
   min-height: 0;
 }
 .panel {
@@ -231,17 +255,7 @@ main {
   overflow: hidden;
   box-shadow: 0 2px 4px #18293403;
 }
-.config {
-  padding: 15px 18px;
-  flex: none;
-  max-height: 32vh;
-  overflow: auto;
-}
-.config strong {
-  width: 65px;
-  flex: none;
-  font-weight: 600;
-}
+
 .source,
 .search {
   background: var(--soft);
@@ -251,9 +265,8 @@ main {
   gap: 0;
 }
 .source {
-  flex: 3;
-  max-width: 560px;
-  min-width: 220px;
+  flex: 1;
+  min-width: 0;
 }
 .source input,
 .search input,
@@ -280,7 +293,7 @@ main {
 }
 .segment button {
   height: 26px;
-  padding: 0 18px;
+  padding: 0 14px;
   border-radius: 5px;
 }
 .segment .active {
@@ -289,46 +302,23 @@ main {
   font-weight: 600;
   box-shadow: 0 1px 3px #10182822;
 }
-.probes {
-  margin-top: 12px;
-  flex-wrap: wrap;
-}
-.probes button {
-  height: 26px;
-  font-size: 12px;
-  border-radius: 6px;
-  padding: 0 9px;
-  gap: 4px;
-  color: var(--muted);
-}
-.probes .enabled {
-  border-color: color-mix(in srgb, var(--accent) 25%, var(--panel));
-  color: var(--accent);
-  background: var(--tint);
-}
-.probes button svg {
-  width: 13px;
-  stroke-width: 2.4;
-}
+
 .workspace {
   display: flex;
   flex-direction: column;
   min-height: 0;
   flex: 1;
 }
-.summary,
-.tools,
-.toolbar,
-footer {
-  flex: none;
-  padding: 0 18px;
+.toolbar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: center;
+  padding: 8px 14px;
 }
 .summary {
-  color: var(--muted);
-  height: 46px;
-  gap: 12px;
-  border-bottom: 1px solid var(--line);
-  white-space: nowrap;
+  flex: none;
+  gap: 9px;
 }
 .summary svg,
 .green,
@@ -345,30 +335,29 @@ footer {
   height: 5px;
   background: var(--line);
   border-radius: 4px;
-  width: 15%;
-  max-width: 220px;
-  min-width: 52px;
+  width: clamp(56px, 10vw, 180px);
   overflow: hidden;
 }
 .track div {
   height: 100%;
   background: var(--accent);
 }
+.context {
+  min-width: 0;
+  max-width: 34%;
+}
 .recommend {
   font-size: 12px;
   background: var(--tint);
   border: 0;
-  max-width: 35%;
+  max-width: 100%;
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   height: 26px;
 }
-.toolbar {
-  padding-top: 12px;
-}
 .tabs {
-  gap: 15px;
+  gap: 14px;
 }
 .tabs button {
   padding: 0;
@@ -392,14 +381,15 @@ footer {
   background: var(--tint);
 }
 .tools {
-  padding-block: 12px;
+  min-width: 0;
+  justify-content: flex-end;
   color: var(--muted);
 }
 .search {
   flex: 1;
-  max-width: 350px;
+  max-width: 330px;
   padding: 0 8px;
-  min-width: 150px;
+  min-width: 140px;
   background: var(--panel);
 }
 .search input {
@@ -410,7 +400,7 @@ kbd {
   font-size: 10px;
 }
 .tools select {
-  max-width: 150px;
+  max-width: 124px;
   font-size: 12px;
 }
 .scroll {
@@ -437,7 +427,7 @@ td {
 }
 th,
 .record td {
-  padding: 0 10px;
+  padding: 0 8px;
   border-bottom: 1px solid var(--line);
   background: var(--fill, var(--panel));
 }
@@ -445,7 +435,7 @@ th {
   position: sticky;
   top: 0;
   z-index: 3;
-  height: 38px;
+  height: 34px;
   background: var(--soft);
   color: var(--muted);
   font-weight: 600;
@@ -468,7 +458,7 @@ th[aria-sort='descending'] button {
   color: var(--accent);
 }
 .record {
-  height: 46px;
+  height: var(--row-height);
 }
 .record:hover {
   --fill: var(--soft);
@@ -565,7 +555,7 @@ th.name {
   justify-content: center;
   flex-direction: column;
   gap: 9px;
-  height: calc(100% - 40px);
+  height: calc(100% - 34px);
   min-height: 184px;
   text-align: center;
 }
@@ -579,11 +569,28 @@ th.name {
   margin-top: 5px;
 }
 footer {
-  height: 35px;
-  font-size: 11px;
+  flex: none;
+  height: 36px;
+  padding: 0 14px;
+  font-size: 12px;
   color: var(--muted);
-  gap: 7px;
+  gap: 10px;
+  white-space: nowrap;
 }
+footer .info {
+  margin-left: 4px;
+}
+.cost {
+  color: var(--sun);
+}
+.scope button {
+  height: 26px;
+  gap: 3px;
+}
+.scope svg {
+  width: 13px;
+}
+
 footer .divider {
   height: 13px;
 }
@@ -710,54 +717,109 @@ pre {
   white-space: pre-wrap;
   font: inherit;
 }
-@media (max-width: 960px) {
+@media (max-width: 1210px) {
   .wide,
-  kbd {
+  kbd,
+  footer .info {
     display: none;
   }
-  main {
-    padding: 10px;
-    gap: 9px;
-  }
-  .summary,
   .toolbar,
-  .tools,
-  .config,
-  header,
-  footer {
-    padding-inline: 12px;
+  header {
+    gap: 12px;
   }
   .tabs {
     gap: 10px;
   }
+  .tools select {
+    padding-inline: 6px;
+    max-width: 112px;
+  }
   .segment button {
     padding-inline: 11px;
   }
-  .recommend {
-    max-width: 28%;
+  .toolbar {
+    padding-inline: 10px;
   }
-  .config strong {
-    width: 54px;
+  .batch button {
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 1100px) {
+  .toolbar {
+    grid-template-columns: 1fr auto;
+    gap: 6px;
+    padding-block: 6px 8px;
+  }
+  .tools {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .search {
+    max-width: none;
+  }
+  .brand h1 {
+    display: none;
+  }
+  footer {
+    padding-inline: 10px;
+    gap: 6px;
+  }
+  .summary {
+    gap: 6px;
+  }
+  .context {
+    max-width: 26%;
+  }
+}
+@media (max-width: 920px) {
+  header {
+    padding: 8px 10px;
+    gap: 8px;
+    min-height: 50px;
+  }
+  main {
+    padding: 6px 8px;
+  }
+  .configline,
+  .utilities {
+    gap: 4px;
+  }
+  .utilities .divider {
+    display: none;
+  }
+  .utilities .ghost {
+    padding-inline: 6px;
+  }
+  .configline > button,
+  header .primary {
+    padding-inline: 9px;
+  }
+  .segment button {
+    padding-inline: 7px;
+  }
+  .source button.ghost {
+    padding-inline: 5px;
+  }
+  .source .alias {
+    display: block;
+    text-align: left;
+  }
+  .summary .track {
+    width: 48px;
+  }
+  .scope .divider {
+    margin: 0;
+  }
+  .scope {
+    gap: 5px;
+  }
+  footer {
+    font-size: 11px;
   }
 }
 @media (max-height: 680px) {
   .radar {
     display: none;
-  }
-  header {
-    min-height: 51px;
-  }
-  .config {
-    padding-block: 10px;
-  }
-  .tools {
-    padding-block: 8px;
-  }
-  .summary {
-    height: 36px;
-  }
-  .toolbar {
-    padding-top: 6px;
   }
   .empty {
     min-height: 120px;

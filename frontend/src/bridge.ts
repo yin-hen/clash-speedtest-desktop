@@ -79,7 +79,6 @@ export interface Preferences extends Request {
   recent: string[]
   autoCheck: boolean
   skip: string
-  collapsed: boolean
 }
 export function defaults(): Preferences {
   return {
@@ -102,7 +101,6 @@ export function defaults(): Preferences {
     recent: [],
     autoCheck: true,
     skip: '',
-    collapsed: false,
   }
 }
 export interface Bridge {

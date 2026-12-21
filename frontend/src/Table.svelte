@@ -24,10 +24,11 @@
   let scroller: HTMLDivElement
   let items = $state.raw<VirtualItem[]>([])
   let height = $state(0)
+  const rowHeight = 36
   const virtual = new Virtualizer<HTMLDivElement, HTMLTableRowElement>({
     count: 0,
     getScrollElement: () => scroller,
-    estimateSize: () => 46,
+    estimateSize: () => rowHeight,
     overscan: 6,
     scrollToFn: elementScroll,
     observeElementOffset,
@@ -82,7 +83,7 @@
   }
 </script>
 
-<div class="scroll" bind:this={scroller}>
+<div class="scroll" style:--row-height={rowHeight + 'px'} bind:this={scroller}>
   <table aria-label="节点测速结果" aria-rowcount={w.visible.length + 1}>
     <thead>
       <tr>

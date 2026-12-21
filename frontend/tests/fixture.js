@@ -1,4 +1,12 @@
-const sites = ['Google', 'ChatGPT', 'Gemini', 'Claude', 'GitHub'].map((name) => ({
+const comparison = location.search === '?layout'
+const sites = [
+  'Google',
+  'ChatGPT',
+  'Gemini',
+  'Claude',
+  'GitHub',
+  ...(comparison ? ['Netflix', 'YouTube'] : []),
+].map((name) => ({
   id: name.toLowerCase(),
   name,
   enabled: true,
@@ -8,7 +16,7 @@ const sites = ['Google', 'ChatGPT', 'Gemini', 'Claude', 'GitHub'].map((name) => 
 let handle,
   stop = false,
   saved
-const nodes = Array.from({ length: 1000 }, (_, i) => {
+const nodes = Array.from({ length: comparison ? 55 : 1000 }, (_, i) => {
   const region = ['JP Tokyo', 'SG Singapore', 'US Seattle', 'HK Hong Kong'][i % 4]
   return {
     name: region + ' ' + String(i + 1).padStart(4, '0'),
@@ -30,8 +38,16 @@ window.go = {
   main: {
     Desktop: {
       Defaults: async () => sites,
-      Preferences: async () => JSON.stringify({ configInput: 'demo.yaml', autoCheck: false }),
-      Profiles: async () => [],
+      Preferences: async () =>
+        JSON.stringify({ configInput: 'demo.yaml', autoCheck: false, collapsed: comparison }),
+      Profiles: async () => [
+        {
+          Name: comparison
+            ? 'Clash Verge Rev · 示例订阅'
+            : 'Clash Verge Rev · 示例订阅 · ' + '长配置名称'.repeat(8),
+          Path: 'demo.yaml',
+        },
+      ],
       SavePreferences: async () => {},
       Inspect: async () => nodes,
       Run: async (ID, req, retest) => {
