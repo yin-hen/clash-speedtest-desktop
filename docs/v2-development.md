@@ -6,11 +6,15 @@
 
 桌面版面向 Windows x64，使用 PowerShell 7、Go 1.26 或更高版本、Node.js 24、npm、WebView2。仓库根目录的 Go 模块仍使用 Go 1.24 声明，独立的 `desktop/go.mod` 通过本地替换引入根模块。两者均提交依赖校验文件。桌面构建使用 Go 直接嵌入 Vite 产物，无需全局 Wails CLI。
 
-在仓库根目录运行以下命令。脚本会安装前端依赖，运行类型检查和单元测试，再将前端资源嵌入桌面程序。构建产物位于 `dist/MihomoLens-<版本号>-windows-amd64/` 和同名 ZIP 文件中，不会自动发布。
+在仓库根目录运行以下命令。脚本会安装前端依赖，运行类型检查和单元测试，再将前端资源嵌入桌面程序。
 
 ```powershell
 ./scripts/build-mihomolens.ps1
 ```
+
+脚本从 `frontend/package.json` 读取版本号，在 `dist/` 下生成 `MihomoLens-<版本号>-windows-x64/` 目录和同名 ZIP 包，不会自动发布。以 2.0.0 为例，压缩包名为 `MihomoLens-2.0.0-windows-x64.zip`。
+
+包名沿用 Windows 的 `x64` 写法。Go 编译目标仍为 `GOARCH=amd64`，两者都指 x86-64 架构。
 
 已安装相同依赖时可传 `-SkipInstall`。只修改 Go 且确认 `frontend/dist` 为最新产物时可传 `-SkipFrontendBuild`。更改前端后需要重新构建桌面程序。直接打开 Vite 页面没有原生桥接，完整体验请使用编译后的 EXE。
 

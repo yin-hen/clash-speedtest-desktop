@@ -4,7 +4,9 @@
 
 ## 准备和启动
 
-在安装了 Microsoft Edge WebView2 Runtime 的 Windows 上，完整解压 `MihomoLens-2.0.0-windows-amd64.zip`，双击 `MihomoLens.exe`。当前程序未签名，可以和旧版并存。需要自行构建时，请参阅[构建说明](https://github.com/yin-hen/MihomoLens/blob/main/docs/v2-development.md)。
+Intel 和 AMD 的 x64 处理器共用同一个 Windows 桌面包。请先确认系统已安装 Microsoft Edge WebView2 Runtime，再完整解压 `MihomoLens-2.0.0-windows-x64.zip`，双击 `MihomoLens.exe` 启动。
+
+当前程序未签名，可以和旧版并存。需要自行构建时，请参阅[构建说明](https://github.com/yin-hen/MihomoLens/blob/main/docs/v2-development.md)。
 
 ## 选择配置和站点
 

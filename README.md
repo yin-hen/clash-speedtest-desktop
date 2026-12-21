@@ -57,7 +57,9 @@ MihomoLens 在 [faceair/clash-speedtest](https://github.com/faceair/clash-speedt
 
 ## 获取与运行
 
-Windows x64 需要 Microsoft Edge WebView2 Runtime。可在 [Releases](https://github.com/yin-hen/MihomoLens/releases) 查看已发布的文件。若有 `MihomoLens-<版本号>-windows-amd64.zip`，请完整解压后运行 `MihomoLens.exe`。
+Windows 桌面版适用于 Intel 和 AMD 的 x64 处理器，需要 Microsoft Edge WebView2 Runtime。
+
+可在 [Releases](https://github.com/yin-hen/MihomoLens/releases) 查看已发布的文件。Windows 桌面包以 `-windows-x64.zip` 结尾，例如 `MihomoLens-2.0.0-windows-x64.zip`。完整解压后，双击 `MihomoLens.exe` 启动。
 
 要从 `main` 分支构建桌面版，请准备 PowerShell 7、Go 1.26+ 和 Node.js 24。
 

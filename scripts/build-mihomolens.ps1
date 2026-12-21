@@ -12,7 +12,7 @@ $repo = Split-Path -Parent $PSScriptRoot
 $version = (Get-Content -LiteralPath (Join-Path $repo 'frontend\package.json') -Raw | ConvertFrom-Json).version
 if ($version -notmatch '^\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?$') { throw 'Unexpected desktop version' }
 $dest = (New-Item -ItemType Directory -Force -Path $OutputDirectory).FullName
-$packageName = "MihomoLens-$version-windows-amd64"
+$packageName = "MihomoLens-$version-windows-x64"
 $package = (New-Item -ItemType Directory -Force -Path (Join-Path $dest $packageName)).FullName
 $zip = Join-Path $dest "$packageName.zip"
 $exe = Join-Path $package 'MihomoLens.exe'
