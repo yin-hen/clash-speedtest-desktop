@@ -104,7 +104,7 @@
 </svelte:head>
 <header>
   <div class="brand inline" title={'MihomoLens v' + version}>
-    <div class="mark"><Radar size={21} /></div>
+    <div class="mark"><Radar size={28} /></div>
     <h1>MihomoLens</h1>
   </div>
   <div class="inline configline">

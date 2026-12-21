@@ -75,14 +75,24 @@ window.go = {
               siteRegions: multiRegion ? [region, 'JP'] : [region],
               downloadSpeed: 0,
               uploadSpeed: 0,
-              siteResults: sites.map((s, k) => ({
-                ...s,
-                status: idx % 5 === 2 && k === 2 ? 'blocked' : 'available',
-                region: multiRegion && k === 1 ? 'JP' : region,
-                latency_ms: latencyMs + k * 13,
-                status_code: 200,
-                detail: '模拟结果',
-              })),
+              siteResults: sites.flatMap((s, k) => {
+                if (comparison && idx === 24 && s.id === 'gemini') return []
+                const error =
+                  comparison &&
+                  ((idx === 20 && s.id === 'gemini') ||
+                    (idx === 4 && s.id === 'github') ||
+                    (idx === 10 && s.id === 'netflix'))
+                return [
+                  {
+                    ...s,
+                    status: error ? 'error' : idx % 5 === 2 && s.id === 'gemini' ? 'blocked' : 'available',
+                    region: error ? '' : multiRegion && k === 1 ? 'JP' : region,
+                    latency_ms: error ? 0 : latencyMs + k * 13,
+                    status_code: error ? 0 : 200,
+                    detail: '模拟结果',
+                  },
+                ]
+              }),
             }
           })
           Results.push(...batch)

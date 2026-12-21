@@ -18,13 +18,13 @@
     FolderOpen,
   } from '@lucide/svelte'
   import { baseline, regions, speed, stages } from './results'
-  import type { Check } from './bridge'
   import type { Workbench, Row } from './workbench.svelte'
   let { w }: { w: Workbench } = $props()
   let scroller: HTMLDivElement
   let items = $state.raw<VirtualItem[]>([])
   let height = $state(0)
   const rowHeight = 36
+  const latencyScale = 500
   const virtual = new Virtualizer<HTMLDivElement, HTMLTableRowElement>({
     count: 0,
     getScrollElement: () => scroller,
@@ -51,7 +51,7 @@
     ['type', '协议'],
     ['delay', '基准延迟'],
     ['country', '识别地区'],
-    ...shownSites.map((s) => [s.id, s.name]),
+    ...shownSites.map((s) => [s.id, s.name, 'site']),
     ...(w.mode === 'fast' ? [] : [['down', '下载速度']]),
     ...(w.mode === 'full' ? [['up', '上传速度']] : []),
   ])
@@ -60,18 +60,9 @@
       w.selected.size >= w.visible.length &&
       w.visible.every((r) => w.selected.has(r.id)),
   )
-  function label(s: Check) {
-    const ms = s.latency_ms > 0 ? s.latency_ms + 'ms' : ''
-    const state = s.status === 'available' ? '✓' : s.status === 'blocked' ? '×' : '!'
-    const txt =
-      w.prefs.cell === 'region'
-        ? s.region
-        : w.prefs.cell === 'delay'
-          ? ms
-          : [s.region, ms].filter(Boolean).join(' · ')
-    return (
-      state + ' ' + (txt || (s.status === 'available' ? '可达' : s.status === 'blocked' ? '受限' : '失败'))
-    )
+  function sortBy(id: string) {
+    w.order(id)
+    scroller.scrollTop = 0
   }
   async function copy(row: Row) {
     try {
@@ -97,18 +88,22 @@
             onchange={(e) => w.selectAll(e.currentTarget.checked)}
           />
         </th>
-        {#each columns as col (col[0])}
+        {#each columns as [id, label, kind] (id)}
           <th
-            class={{ name: col[0] === 'name' }}
-            aria-sort={w.sort === col[0] ? (w.desc ? 'descending' : 'ascending') : 'none'}
+            class={{ name: id === 'name', site: kind === 'site', region: id === 'country' }}
+            aria-sort={w.sort === id ? (w.desc ? 'descending' : 'ascending') : 'none'}
           >
-            <button disabled={w.busy} onclick={() => w.order(col[0])}>
-              {col[1]}{#if w.sort === col[0]}{#if w.desc}<ArrowDown />{:else}<ArrowUp
-                  />{/if}{:else}<ChevronsUpDown />{/if}
+            <button
+              disabled={w.busy}
+              title={kind === 'site' ? '可用 → 受限 → 失败 → 未测，点击切换组内延迟升降序' : undefined}
+              onclick={() => sortBy(id)}
+            >
+              {label}{#if w.sort === id}{#if w.desc}<ArrowDown />{:else}<ArrowUp />{/if}{:else}<ChevronsUpDown
+                />{/if}
             </button>
           </th>
         {/each}
-        <th>状态</th>
+        <th class="stage">状态</th>
       </tr>
     </thead>
     <tbody>
@@ -121,7 +116,7 @@
           {const r = $derived(row.result)}
           {const pending = $derived(row.stage !== 'done' && row.stage !== 'stopped')}
           <tr
-            class={{ record: true, chosen: w.selected.has(row.id) }}
+            class={{ record: true, alternate: item.index % 2 === 1, chosen: w.selected.has(row.id) }}
             aria-rowindex={item.index + 2}
             oncontextmenu={(e) => {
               e.preventDefault()
@@ -155,36 +150,48 @@
             </td>
             <td><span class="protocol">{row.info.type}</span></td>
             <td>
-              {#if w.retest && pending}<span class="working">
-                  复测中
-                </span>{:else if r && row.stage !== 'latency'}<strong
-                  class={{ green: baseline(r) && r.latencyMs < 250, bad: !baseline(r) }}
-                  title={row.stage === 'sample' ? '首次成功的延迟，仍在采样' : r.latencyError}
-                >
-                  {row.stage === 'sample' ? '≈ ' : ''}{baseline(r)
-                    ? r.latencyMs + ' ms'
-                    : r.latencyStatusCode || '超时'}
-                </strong>{:else}—{/if}
+              {#if w.retest && pending}
+                <span class="working">复测中</span>
+              {:else if r && row.stage !== 'latency'}
+                {#if baseline(r)}
+                  <strong
+                    class="latency"
+                    style:--value={Math.min(100, (r.latencyMs / latencyScale) * 100) + '%'}
+                    title={row.stage === 'sample'
+                      ? '首次成功的延迟，仍在采样'
+                      : '延迟条满格为 ' + latencyScale + ' ms，越短越快'}
+                  >
+                    {row.stage === 'sample' ? '≈ ' : ''}{r.latencyMs} <small>ms</small>
+                  </strong>
+                {:else}
+                  <strong class="bad" title={r.latencyError}>{r.latencyStatusCode || '超时'}</strong>
+                {/if}
+              {:else}—{/if}
             </td>
-            <td title={r?.exitIp}><span class={{ split: r?.multiRegion }}>{regions(r) || '—'}</span></td>
+            <td class="region" title={r?.exitIp}>
+              <span class={{ split: r?.multiRegion }}>{regions(r) || '—'}</span>
+            </td>
             {#each w.sites as site (site.id)}
               {const check = $derived(r?.siteResults.find((s) => s.id === site.id))}
-              <td>
-                {#if check}<span
-                    class={{
-                      badge: true,
-                      ok: check.status === 'available',
-                      warn: check.status === 'blocked',
-                    }}
-                    title={check.detail || check.error}
-                  >
-                    {label(check)}
-                  </span>{:else}—{/if}
+              <td class="site">
+                {#if check}
+                  {const ok = $derived(check.status === 'available')}
+                  {const warn = $derived(check.status === 'blocked')}
+                  {const status = $derived(ok ? '可用' : warn ? '受限' : '失败')}
+                  {const region = $derived(w.prefs.cell !== 'delay' && check.region)}
+                  {const timed = $derived(w.prefs.cell !== 'region' && check.latency_ms > 0)}
+                  <span class={{ badge: true, ok, warn }} title={check.detail || check.error || status}>
+                    <b aria-hidden="true">{ok ? '✓' : warn ? '×' : '!'}</b>
+                    <span class={{ sr: region || timed }}>{status}</span>
+                    {#if region}<span class="code">{region}</span>{/if}
+                    {#if timed}<span class="duration">{check.latency_ms}</span><small>ms</small>{/if}
+                  </span>
+                {:else}—{/if}
               </td>
             {/each}
             {#if w.mode !== 'fast'}<td title={r?.downloadError}>{speed(r?.downloadSpeed || 0)}</td>{/if}
             {#if w.mode === 'full'}<td title={r?.uploadError}>{speed(r?.uploadSpeed || 0)}</td>{/if}
-            <td class={{ working: pending && row.stage !== 'queued' }}>{stages[row.stage]}</td>
+            <td class={{ stage: true, working: pending && row.stage !== 'queued' }}>{stages[row.stage]}</td>
           </tr>
         {/if}
       {/each}

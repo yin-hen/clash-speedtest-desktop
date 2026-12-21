@@ -1,4 +1,4 @@
-import type { Result, Site, Stage } from './bridge.ts'
+import type { Check, Result, Site, Stage } from './bridge.ts'
 export const stages: Record<Stage, string> = {
   queued: '排队中',
   latency: '测延迟',
@@ -19,6 +19,21 @@ export const reachable = (r: Result) =>
   baseline(r) || r.siteResults.some((s) => ['available', 'blocked'].includes(s.status))
 export const unlocked = (r: Result, keys: string[]) =>
   keys.length > 0 && keys.every((k) => r.siteResults.some((s) => s.id === k && s.status === 'available'))
+function siteRank(check?: Check) {
+  if (!check) return 3
+  if (check.status === 'available') return 0
+  if (check.status === 'blocked') return 1
+  return 2
+}
+export function compareSiteChecks(a: Check | undefined, b: Check | undefined, desc: boolean) {
+  // A fast rejection is still a rejection. Only reverse measured times within a group.
+  const group = siteRank(a) - siteRank(b)
+  if (group || !a || !b) return group
+  const x = a.latency_ms
+  const y = b.latency_ms
+  if (!(x > 0 && y > 0)) return Number(y > 0) - Number(x > 0)
+  return desc ? y - x : x - y
+}
 export function speed(n: number) {
   return n > 0 ? (n / 1048576).toFixed(2) + ' MB/s' : '—'
 }

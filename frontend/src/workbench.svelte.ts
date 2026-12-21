@@ -12,7 +12,17 @@ import {
   type Stage,
   type Summary,
 } from './bridge'
-import { aiKeys, baseline, csv, Metrics, newer, regions, unlocked, reachable } from './results'
+import {
+  aiKeys,
+  baseline,
+  compareSiteChecks,
+  csv,
+  Metrics,
+  newer,
+  regions,
+  unlocked,
+  reachable,
+} from './results'
 type Dialog =
   | 'settings'
   | 'history'
@@ -141,6 +151,13 @@ export class Workbench {
       })
     if (this.sort && !this.busy) {
       const key = this.sort
+      if (this.sites.some((site) => site.id === key)) {
+        const desc = this.desc
+        return list
+          .map((row) => ({ row, check: row.result?.siteResults.find((site) => site.id === key) }))
+          .sort((a, b) => compareSiteChecks(a.check, b.check, desc))
+          .map(({ row }) => row)
+      }
       const val = (row: Row) => {
         const r = row.result
         switch (key) {
@@ -157,7 +174,7 @@ export class Workbench {
           case 'delay':
             return r?.latencyMs || 0
           default:
-            return r?.siteResults.find((s) => s.id === key)?.latency_ms || 0
+            return ''
         }
       }
       return [...list].sort((a, b) => {
