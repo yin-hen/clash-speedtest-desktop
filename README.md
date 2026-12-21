@@ -5,7 +5,7 @@
 
 <p align="center"><strong>在一张表里比较 Clash / Mihomo 节点的延迟、站点可用性和上下行速度。</strong></p>
 <p align="center">
-  Windows x64 · v2.0.0-alpha.5 预览版 · <a href="docs/MihomoLens.md">使用指南</a> · <a href="docs/v2-development.md">构建与开发</a> · <a href="LICENSE">GPL-3.0</a>
+  Windows x64 · v2.0.0 · <a href="docs/MihomoLens.md">使用指南</a> · <a href="docs/v2-development.md">构建与开发</a> · <a href="LICENSE">GPL-3.0</a>
 </p>
 
 <picture>
@@ -59,7 +59,7 @@ MihomoLens 在 [faceair/clash-speedtest](https://github.com/faceair/clash-speedt
 
 Windows x64 需要 Microsoft Edge WebView2 Runtime。可在 [Releases](https://github.com/yin-hen/MihomoLens/releases) 查看已发布的文件。若有 `MihomoLens-<版本号>-windows-amd64.zip`，请完整解压后运行 `MihomoLens.exe`。
 
-要体验当前 `main` 上的预览版，可用 PowerShell 7、Go 1.26+ 和 Node.js 24 从源码构建。
+要从 `main` 分支构建桌面版，请准备 PowerShell 7、Go 1.26+ 和 Node.js 24。
 
 ```powershell
 git clone https://github.com/yin-hen/MihomoLens.git

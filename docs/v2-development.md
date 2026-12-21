@@ -4,7 +4,7 @@
 
 ## 构建
 
-桌面预览版面向 Windows x64，使用 PowerShell 7、Go 1.26 或更高版本、Node.js 24、npm、WebView2。仓库根目录的 Go 模块仍使用 Go 1.24 声明，独立的 `desktop/go.mod` 通过本地替换引入根模块。两者均提交依赖校验文件。桌面构建使用 Go 直接嵌入 Vite 产物，无需全局 Wails CLI。
+桌面版面向 Windows x64，使用 PowerShell 7、Go 1.26 或更高版本、Node.js 24、npm、WebView2。仓库根目录的 Go 模块仍使用 Go 1.24 声明，独立的 `desktop/go.mod` 通过本地替换引入根模块。两者均提交依赖校验文件。桌面构建使用 Go 直接嵌入 Vite 产物，无需全局 Wails CLI。
 
 在仓库根目录运行以下命令。脚本会安装前端依赖，运行类型检查和单元测试，再将前端资源嵌入桌面程序。构建产物位于 `dist/MihomoLens-<版本号>-windows-amd64/` 和同名 ZIP 文件中，不会自动发布。
 

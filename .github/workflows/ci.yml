@@ -34,7 +34,7 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Build and package Windows preview
+      - name: Build and package MihomoLens for Windows
         shell: pwsh
         run: ./scripts/build-mihomolens.ps1
       - name: Test virtualized UI with synthetic data

@@ -1,10 +1,10 @@
 # MihomoLens 使用指南
 
-**2.0.0-alpha.5 · Windows x64 预览版**　[项目主页](https://github.com/yin-hen/MihomoLens) · [发布记录](https://github.com/yin-hen/MihomoLens/releases)
+**2.0.0 · Windows x64**　[项目主页](https://github.com/yin-hen/MihomoLens) · [发布记录](https://github.com/yin-hen/MihomoLens/releases)
 
 ## 准备和启动
 
-在安装了 Microsoft Edge WebView2 Runtime 的 Windows 上，完整解压预览包，双击 `MihomoLens.exe`。当前预览包未签名，可以和旧版并存。需要自行构建时，请参阅[构建说明](https://github.com/yin-hen/MihomoLens/blob/main/docs/v2-development.md)。
+在安装了 Microsoft Edge WebView2 Runtime 的 Windows 上，完整解压 `MihomoLens-2.0.0-windows-amd64.zip`，双击 `MihomoLens.exe`。当前程序未签名，可以和旧版并存。需要自行构建时，请参阅[构建说明](https://github.com/yin-hen/MihomoLens/blob/main/docs/v2-development.md)。
 
 ## 选择配置和站点
 
