@@ -8,22 +8,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/yin-hen/clash-speedtest-desktop/internal/app"
 	"io"
-	"log"
 	"net"
 	"net/http"
 	"os"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/yin-hen/clash-speedtest-desktop/ip"
-	"github.com/yin-hen/clash-speedtest-desktop/output"
 	"github.com/yin-hen/clash-speedtest-desktop/speedtester"
-	"github.com/metacubex/mihomo/common/convert"
-	"gopkg.in/yaml.v2"
 )
 
 const (
@@ -34,7 +29,6 @@ const (
 
 	maxRunningJobs      = 1
 	maxRetainedJobs     = 10
-	maxTransferSizeMB   = 1024
 	sseSubscriberBuffer = 256
 )
 
@@ -108,7 +102,7 @@ func (j *Job) snapshot() JobSnapshotDTO {
 }
 
 func (j *Job) appendResult(res *speedtester.Result) {
-	dto := toResultDTO(res)
+	dto := app.ToResultDTO(res)
 	j.mu.Lock()
 	j.rawResults = append(j.rawResults, res)
 	j.results = append(j.results, dto)
@@ -334,17 +328,7 @@ func (s *Server) handlePreviewProxies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tester, err := buildSpeedTesterFromInputs(
-		req.ConfigInput,
-		req.RawConfigContent,
-		req.UserAgent,
-		req.FilterRegex,
-		req.BlockKeywords,
-		speedtester.SpeedModeFast,
-		DefaultTestServerURL,
-		"",
-		0, 0, 5*time.Second, 0, time.Second, 1, 1, nil,
-	)
+	tester, err := app.Preview(req)
 	if err != nil {
 		writeAPIError(w, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error(), nil)
 		return
@@ -360,28 +344,7 @@ func (s *Server) handlePreviewProxies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	list := make([]ProxySummaryDTO, 0, len(proxies))
-	for name, p := range proxies {
-		var serverAddr, portStr string
-		if p.Config != nil {
-			if sv, ok := p.Config["server"]; ok && sv != nil {
-				serverAddr = fmt.Sprintf("%v", sv)
-			}
-			if pv, ok := p.Config["port"]; ok && pv != nil {
-				portStr = fmt.Sprintf("%v", pv)
-			}
-		}
-		list = append(list, ProxySummaryDTO{
-			Name:   name,
-			Type:   p.Type().String(),
-			Server: serverAddr,
-			Port:   portStr,
-		})
-	}
-	sort.Slice(list, func(i, j int) bool {
-		return list[i].Name < list[j].Name
-	})
-
+	list := app.Summaries(proxies)
 	writeJSON(w, http.StatusOK, PreviewResponse{
 		TotalCount: len(list),
 		Proxies:    list,
@@ -400,113 +363,11 @@ func (s *Server) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	modeStr := strings.TrimSpace(req.Mode)
-	if modeStr == "" {
-		modeStr = string(speedtester.SpeedModeFast)
-	}
-	mode, err := speedtester.ParseSpeedMode(modeStr)
+	tester, normalizedSites, err := app.Prepare(req)
 	if err != nil {
 		writeAPIError(w, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error(), nil)
 		return
 	}
-
-	serverURL := strings.TrimSpace(req.ServerURL)
-	if serverURL == "" {
-		serverURL = DefaultTestServerURL
-	}
-	uploadURL := strings.TrimSpace(req.UploadURL)
-	if mode == speedtester.SpeedModeFull && uploadURL == "" {
-		uploadURL = DefaultUploadURL
-	}
-
-	downloadSizeMB := req.DownloadSizeMB
-	if downloadSizeMB <= 0 {
-		downloadSizeMB = 20
-	}
-	if downloadSizeMB > maxTransferSizeMB {
-		downloadSizeMB = maxTransferSizeMB
-	}
-	downloadSize := int(downloadSizeMB * 1024 * 1024)
-
-	uploadSizeMB := req.UploadSizeMB
-	if uploadSizeMB <= 0 {
-		uploadSizeMB = 10
-	}
-	if uploadSizeMB > maxTransferSizeMB {
-		uploadSizeMB = maxTransferSizeMB
-	}
-	uploadSize := int(uploadSizeMB * 1024 * 1024)
-
-	timeout := time.Duration(req.TimeoutSec * float64(time.Second))
-	if timeout <= 0 {
-		timeout = 5 * time.Second
-	}
-	if timeout > 60*time.Second {
-		timeout = 60 * time.Second
-	}
-
-	uploadTimeout := time.Duration(req.UploadTimeoutSec * float64(time.Second))
-	if uploadTimeout <= 0 {
-		uploadTimeout = max(timeout*3, 15*time.Second)
-	}
-	if uploadTimeout > 120*time.Second {
-		uploadTimeout = 120 * time.Second
-	}
-
-	maxLatency := time.Duration(req.MaxLatencyMs) * time.Millisecond
-	if maxLatency <= 0 {
-		maxLatency = 4 * time.Second
-	}
-
-	concurrent := req.Concurrent
-	if concurrent <= 0 {
-		concurrent = 4
-	}
-	if concurrent > 16 {
-		concurrent = 16
-	}
-
-	nodeConcurrent := req.NodeConcurrent
-	if nodeConcurrent <= 0 {
-		nodeConcurrent = 6
-	}
-	if nodeConcurrent > 24 {
-		nodeConcurrent = 24
-	}
-
-	sites := req.Sites
-	if sites == nil {
-		sites = speedtester.DefaultSiteTargets()
-	}
-	normalizedSites, err := speedtester.NormalizeSiteTargets(sites)
-	if err != nil {
-		writeAPIError(w, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error(), nil)
-		return
-	}
-
-	tester, err := buildSpeedTesterFromInputs(
-		req.ConfigInput,
-		req.RawConfigContent,
-		req.UserAgent,
-		req.FilterRegex,
-		req.BlockKeywords,
-		mode,
-		serverURL,
-		uploadURL,
-		downloadSize,
-		uploadSize,
-		timeout,
-		uploadTimeout,
-		maxLatency,
-		concurrent,
-		nodeConcurrent,
-		normalizedSites,
-	)
-	if err != nil {
-		writeAPIError(w, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error(), nil)
-		return
-	}
-
 	proxies, err := tester.LoadProxiesContext(r.Context())
 	if err != nil {
 		if r.Context().Err() != nil {
@@ -517,7 +378,7 @@ func (s *Server) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(req.TargetNames) > 0 {
-		proxies = filterProxiesByNames(proxies, req.TargetNames)
+		proxies = app.SelectNodes(proxies, req.TargetNames)
 	}
 	if len(proxies) == 0 {
 		writeAPIError(w, http.StatusUnprocessableEntity, "NO_PROXIES", "未解析到任何可用节点，请检查配置内容或过滤条件", nil)
@@ -704,198 +565,16 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rawResults = output.SortResults(rawResults, mode)
-
-	selectedSet := make(map[string]struct{}, len(req.SelectedNames))
-	for _, name := range req.SelectedNames {
-		selectedSet[name] = struct{}{}
-	}
-
-	// Count any requested names that do not exist in available results (e.g., partial job / deleted node).
-	availableNames := make(map[string]struct{}, len(rawResults))
-	for _, res := range rawResults {
-		if res != nil && res.ProxyConfig != nil {
-			availableNames[res.ProxyName] = struct{}{}
-		}
-	}
-	missingCount := 0
-	for _, name := range req.SelectedNames {
-		if _, ok := availableNames[name]; !ok {
-			missingCount++
-		}
-	}
-
-	isFullProfile := strings.EqualFold(strings.TrimSpace(req.TemplateMode), "full_profile")
-	proxies := make([]map[string]any, 0, len(rawResults))
-	nameCount := make(map[string]int)
-	usedNames := make(map[string]int)
-	if isFullProfile {
-		// Prevent exported nodes from colliding with built-in policies or generated group names.
-		usedNames["DIRECT"] = 1
-		usedNames["REJECT"] = 1
-		usedNames["🚀 节点选择"] = 1
-		usedNames["♻️ 自动选择"] = 1
-	}
-
-	candidates := make([]*speedtester.Result, 0, len(rawResults))
-	for _, res := range rawResults {
-		if res == nil || res.ProxyConfig == nil {
-			continue
-		}
-		if len(selectedSet) > 0 {
-			if _, ok := selectedSet[res.ProxyName]; !ok {
-				continue
-			}
-		}
-		if req.ReachableOnly && !isResultReachable(res) {
-			continue
-		}
-		if res.ProxyConfig["name"] == nil || res.ProxyConfig["server"] == nil {
-			continue
-		}
-		candidates = append(candidates, res)
-	}
-
-	if req.Rename && len(candidates) > 0 {
-		servers := make([]string, 0, len(candidates))
-		for _, res := range candidates {
-			if s := strings.TrimSpace(fmt.Sprint(res.ProxyConfig["server"])); s != "" {
-				servers = append(servers, s)
-			}
-		}
-		if len(servers) > 0 {
-			_ = ip.PrefetchIPLocations(servers)
-		}
-	}
-
-	renameFailures := 0
-	for _, res := range candidates {
-		copied := cloneMap(res.ProxyConfig)
-		finalName := fmt.Sprint(copied["name"])
-		if req.Rename {
-			serverStr := strings.TrimSpace(fmt.Sprint(copied["server"]))
-			if location, err := ip.GetIPLocation(serverStr); err == nil && location.CountryCode != "" {
-				finalName = ip.GenerateNodeName(location.CountryCode, res.Latency, res.DownloadSpeed, res.UploadSpeed, nameCount)
-			} else {
-				renameFailures++
-			}
-		}
-		copied["name"] = ip.UniqueNodeName(finalName, usedNames)
-		proxies = append(proxies, copied)
-	}
-	if renameFailures > 0 {
-		log.Printf("export geolocation: %d node(s) kept original name", renameFailures)
-	}
-
-	if len(proxies) == 0 {
-		writeAPIError(w, http.StatusBadRequest, "NO_EXPORTABLE_PROXIES", "没有符合条件的可导出节点，请调整筛选条件或关闭“仅导出可达节点”", nil)
+	response, err := app.Export(rawResults, mode, req)
+	if errors.Is(err, app.ErrNoNodes) {
+		writeAPIError(w, http.StatusBadRequest, "NO_EXPORTABLE_PROXIES", err.Error(), nil)
 		return
 	}
-
-	var exportPayload any = &speedtester.RawConfig{Proxies: proxies}
-	if isFullProfile {
-		exportPayload = buildFullClashProfile(proxies)
-	}
-
-	yamlBytes, err := yaml.Marshal(exportPayload)
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "EXPORT_FAILED", err.Error(), nil)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, ExportResponse{
-		Count:        len(proxies),
-		YAML:         string(yamlBytes),
-		RenameFailed: renameFailures,
-		MissingCount: missingCount,
-	})
-}
-
-type fullClashProfile struct {
-	MixedPort   int              `yaml:"mixed-port"`
-	AllowLan    bool             `yaml:"allow-lan"`
-	Mode        string           `yaml:"mode"`
-	LogLevel    string           `yaml:"log-level"`
-	Proxies     []map[string]any `yaml:"proxies"`
-	ProxyGroups []map[string]any `yaml:"proxy-groups"`
-	Rules       []string         `yaml:"rules"`
-}
-
-func buildFullClashProfile(proxies []map[string]any) *fullClashProfile {
-	names := make([]string, 0, len(proxies))
-	for _, p := range proxies {
-		if n, ok := p["name"].(string); ok && n != "" {
-			names = append(names, n)
-		}
-	}
-	autoSelect := append([]string(nil), names...)
-	selectOptions := make([]string, 0, len(names)+2)
-	selectOptions = append(selectOptions, "♻️ 自动选择", "DIRECT")
-	selectOptions = append(selectOptions, names...)
-
-	return &fullClashProfile{
-		MixedPort: 7890,
-		AllowLan:  false,
-		Mode:      "rule",
-		LogLevel:  "info",
-		Proxies:   proxies,
-		ProxyGroups: []map[string]any{
-			{
-				"name":    "🚀 节点选择",
-				"type":    "select",
-				"proxies": selectOptions,
-			},
-			{
-				"name":     "♻️ 自动选择",
-				"type":     "url-test",
-				"proxies":  autoSelect,
-				"url":      "https://www.gstatic.com/generate_204",
-				"interval": 300,
-			},
-		},
-		Rules: []string{
-			"GEOIP,LAN,DIRECT,no-resolve",
-			"GEOIP,CN,DIRECT,no-resolve",
-			"MATCH,🚀 节点选择",
-		},
-	}
-}
-
-func filterProxiesByNames(proxies map[string]*speedtester.CProxy, targetNames []string) map[string]*speedtester.CProxy {
-	allowed := make(map[string]struct{}, len(targetNames))
-	for _, name := range targetNames {
-		allowed[name] = struct{}{}
-	}
-	filtered := make(map[string]*speedtester.CProxy, len(allowed))
-	for name, proxy := range proxies {
-		if _, ok := allowed[name]; ok {
-			filtered[name] = proxy
-		}
-	}
-	return filtered
-}
-
-func isResultReachable(res *speedtester.Result) bool {
-	if res == nil {
-		return false
-	}
-	if res.Latency > 0 && res.PacketLoss < 100 {
-		return true
-	}
-	for _, site := range res.SiteResults {
-		if site.Status == speedtester.SiteStatusAvailable || site.Status == speedtester.SiteStatusBlocked {
-			return true
-		}
-	}
-	return false
-}
-
-func cloneMap(src map[string]any) map[string]any {
-	dst := make(map[string]any, len(src))
-	for k, v := range src {
-		dst[k] = v
-	}
-	return dst
+	writeJSON(w, http.StatusOK, response)
 }
 
 func (s *Server) getJob(id string) (*Job, bool) {
@@ -970,90 +649,7 @@ func (s *Server) pruneFinishedJobsLocked() {
 	}
 }
 
-func buildSpeedTesterFromInputs(
-	configInput string,
-	rawContent string,
-	userAgent string,
-	filterRegex string,
-	blockKeywords string,
-	mode speedtester.SpeedMode,
-	serverURL string,
-	uploadURL string,
-	downloadSize int,
-	uploadSize int,
-	timeout time.Duration,
-	uploadTimeout time.Duration,
-	maxLatency time.Duration,
-	concurrent int,
-	nodeConcurrent int,
-	sites []speedtester.SiteTarget,
-) (*speedtester.SpeedTester, error) {
-	trimmedInput := strings.TrimSpace(configInput)
-	trimmedRaw := strings.TrimSpace(rawContent)
-	if trimmedInput == "" && trimmedRaw == "" {
-		return nil, fmt.Errorf("请提供订阅链接、本地配置文件路径或配置内容")
-	}
-
-	// If user pasted raw YAML/Base64 into configInput directly (instead of an existing file path or URL), treat it as raw content.
-	if trimmedRaw == "" && !hasHTTPPrefix(trimmedInput) {
-		if _, statErr := os.Stat(trimmedInput); statErr != nil {
-			if strings.ContainsAny(trimmedInput, "\r\n") || looksLikeRawConfig(trimmedInput) || looksLikeBase64Subscription(trimmedInput) {
-				trimmedRaw = trimmedInput
-				trimmedInput = ""
-			}
-		}
-	}
-
-	if strings.TrimSpace(filterRegex) == "" {
-		filterRegex = ".+"
-	}
-	if _, err := regexp.Compile(filterRegex); err != nil {
-		return nil, fmt.Errorf("过滤正则无效: %w", err)
-	}
-
-	return speedtester.New(&speedtester.Config{
-		SingleConfigPath: trimmedInput,
-		RawConfigContent: trimmedRaw,
-		FilterRegex:      filterRegex,
-		BlockRegex:       strings.TrimSpace(blockKeywords),
-		ServerURL:        serverURL,
-		UploadURL:        uploadURL,
-		DownloadSize:     downloadSize,
-		UploadSize:       uploadSize,
-		Timeout:          timeout,
-		UploadTimeout:    uploadTimeout,
-		Concurrent:       concurrent,
-		NodeConcurrent:   nodeConcurrent,
-		MaxLatency:       maxLatency,
-		MaxPacketLoss:    100,
-		Mode:             mode,
-		UserAgent:        strings.TrimSpace(userAgent),
-		SiteTargets:      sites,
-	})
-}
-
-func hasHTTPPrefix(raw string) bool {
-	lower := strings.ToLower(strings.TrimSpace(raw))
-	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
-}
-
-func looksLikeRawConfig(s string) bool {
-	prefixes := []string{"proxies:", "vless://", "vmess://", "ss://", "trojan://", "hysteria2://", "hy2://"}
-	for _, p := range prefixes {
-		if strings.HasPrefix(s, p) {
-			return true
-		}
-	}
-	return false
-}
-
-func looksLikeBase64Subscription(s string) bool {
-	if len(s) < 12 {
-		return false
-	}
-	converted, err := convert.ConvertsV2Ray([]byte(s))
-	return err == nil && len(converted) > 0
-}
+func hasHTTPPrefix(raw string) bool { return app.HasHTTPPrefix(raw) }
 
 func generateJobID() string {
 	var b [8]byte
