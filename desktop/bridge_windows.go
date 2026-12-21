@@ -20,7 +20,7 @@ import (
 	"gopkg.in/yaml.v2"
 )
 
-const repo = "yin-hen/clash-speedtest-desktop"
+const repo = "yin-hen/MihomoLens"
 
 type Desktop struct {
 	ctx     context.Context

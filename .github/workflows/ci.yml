@@ -21,31 +21,6 @@ jobs:
       - name: Go build
         run: go build -tags=with_gvisor -o clash-speedtest .
 
-  electron-test:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: electron
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: electron/package-lock.json
-      - name: Install dependencies
-        run: npm ci
-      - name: Syntax check
-        run: |
-          node --check main.js
-          node --check preload.js
-          node --check profiles.cjs
-          node --check renderer/state.js
-          node --check renderer/a11y.js
-          node --check renderer/app.js
-      - name: Run unit tests
-        run: npm test
-
   mihomolens-windows:
     runs-on: windows-latest
     steps:
@@ -64,6 +39,8 @@ jobs:
         run: ./scripts/build-mihomolens.ps1
       - name: Test virtualized UI with synthetic data
         run: npm --prefix frontend run test:ui
+      - name: Check incremental summary against full recomputation
+        run: node frontend/tests/benchmark.mjs
       - name: Vet native bridge
         run: go -C desktop vet -tags "desktop,production" ./...
       - name: Test storage and WebView2

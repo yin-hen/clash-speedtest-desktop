@@ -4,23 +4,19 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"io"
 	"log"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	mihomolog "github.com/metacubex/mihomo/log"
 	"github.com/yin-hen/clash-speedtest-desktop/gist"
 	"github.com/yin-hen/clash-speedtest-desktop/ip"
 	"github.com/yin-hen/clash-speedtest-desktop/output"
-	"github.com/yin-hen/clash-speedtest-desktop/server"
 	"github.com/yin-hen/clash-speedtest-desktop/speedtester"
 	"github.com/yin-hen/clash-speedtest-desktop/tui"
-	mihomolog "github.com/metacubex/mihomo/log"
 	"gopkg.in/yaml.v2"
 )
 
@@ -58,9 +54,6 @@ var (
 	fastMode          = flag.Bool("fast", false, "fast mode (alias for --speed-mode fast)")
 	versionFlag       = flag.Bool("v", false, "show version information")
 	userAgent         = flag.String("ua", "", "User-Agent for fetching config from http(s) URL (default: mihomo kernel UA, e.g. mihomo/1.10.0)")
-	serveMode         = flag.Bool("serve", false, "run local HTTP/SSE API server for desktop GUI")
-	listenAddr        = flag.String("listen", "127.0.0.1:0", "listen address for HTTP/SSE API server")
-	watchStdin        = flag.Bool("watch-stdin", false, "exit server when stdin closes (used by desktop parent process)")
 )
 
 func main() {
@@ -73,32 +66,9 @@ func main() {
 		os.Exit(0)
 	}
 
-	if *serveMode {
-		sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		ctx, cancel := context.WithCancel(sigCtx)
-		defer cancel()
-
-		if *watchStdin {
-			go func() {
-				_, _ = io.Copy(io.Discard, os.Stdin)
-				cancel()
-			}()
-		}
-
-		err := server.ListenAndServe(ctx, *listenAddr, version, func(addr string) {
-			fmt.Printf("READY http://%s\n", addr)
-			_ = os.Stdout.Sync()
-		})
-		if err != nil {
-			log.Fatalf("server failed: %s", err)
-		}
-		return
-	}
-
 	if *configPathsConfig == "" {
 		fmt.Fprintln(os.Stderr, "请通过 -c 参数指定本地配置文件或订阅链接（示例: clash-speedtest -c config.yaml），查看帮助请加 -h。")
-		fmt.Fprintln(os.Stderr, "如需带图形界面的桌面端，请下载 Clash-Speedtest-Desktop-win-x64-portable.zip 并双击 Clash-Speedtest-Desktop.exe。")
+		fmt.Fprintln(os.Stderr, "如需使用桌面版，请运行 MihomoLens.exe。构建说明见 https://github.com/yin-hen/MihomoLens#获取与运行")
 		log.Fatalln("please specify the configuration file")
 	}
 

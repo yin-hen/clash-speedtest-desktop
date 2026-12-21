@@ -7,8 +7,6 @@ dist/
 coverage.out
 .DS_Store
 Thumbs.db
-electron/node_modules/
-electron/dist/
-frontend/node_modules/
+node_modules/
 frontend/test-results/
 desktop/icon_windows_amd64.syso

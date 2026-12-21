@@ -9,16 +9,6 @@ const (
 	DefaultUploadURL     = "https://speed.cloudflare.com/__up"
 )
 
-type APIErrorBody struct {
-	Error APIErrorDetail `json:"error"`
-}
-
-type APIErrorDetail struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-	Details any    `json:"details,omitempty"`
-}
-
 type PreviewRequest struct {
 	ConfigInput      string `json:"configInput"`
 	RawConfigContent string `json:"rawConfigContent"`
@@ -32,11 +22,6 @@ type ProxySummaryDTO struct {
 	Type   string `json:"type"`
 	Server string `json:"server"`
 	Port   string `json:"port"`
-}
-
-type PreviewResponse struct {
-	TotalCount int               `json:"totalCount"`
-	Proxies    []ProxySummaryDTO `json:"proxies"`
 }
 
 type CreateJobRequest struct {
@@ -85,36 +70,11 @@ type ResultDTO struct {
 	ProxyConfig       map[string]any                `json:"proxyConfig,omitempty"`
 }
 
-type JobSnapshotDTO struct {
-	Proxies   []ProxySummaryDTO        `json:"proxies,omitempty"`
-	JobID     string                   `json:"jobId"`
-	Status    string                   `json:"status"`
-	Mode      string                   `json:"mode"`
-	Completed int                      `json:"completed"`
-	Total     int                      `json:"total"`
-	ElapsedMs int64                    `json:"elapsedMs"`
-	Sites     []speedtester.SiteTarget `json:"sites"`
-	Results   []ResultDTO              `json:"results"`
-	Error     string                   `json:"error,omitempty"`
-}
-
-type ExportItemInput struct {
-	ProxyName     string                        `json:"proxyName"`
-	LatencyMs     int64                         `json:"latencyMs"`
-	PacketLoss    float64                       `json:"packetLoss"`
-	DownloadSpeed float64                       `json:"downloadSpeed"`
-	UploadSpeed   float64                       `json:"uploadSpeed"`
-	SiteResults   []speedtester.SiteCheckResult `json:"siteResults,omitempty"`
-	ProxyConfig   map[string]any                `json:"proxyConfig"`
-}
-
 type ExportRequest struct {
-	JobID         string            `json:"jobId"`
-	SelectedNames []string          `json:"selectedNames"`
-	Rename        bool              `json:"rename"`
-	ReachableOnly bool              `json:"reachableOnly,omitempty"`
-	TemplateMode  string            `json:"templateMode,omitempty"` // "" / "proxies" or "full_profile"
-	Items         []ExportItemInput `json:"items,omitempty"`
+	SelectedNames []string `json:"selectedNames"`
+	Rename        bool     `json:"rename"`
+	ReachableOnly bool     `json:"reachableOnly,omitempty"`
+	TemplateMode  string   `json:"templateMode,omitempty"` // "" / "proxies" or "full_profile"
 }
 
 type ExportResponse struct {

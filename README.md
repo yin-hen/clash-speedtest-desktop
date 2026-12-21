@@ -1,230 +1,82 @@
-# MihomoLens · v2 开发分支
+<h1 align="center">
+  <img src="desktop/assets/mihomolens.svg" width="60" height="60" alt=""><br>
+  MihomoLens
+</h1>
 
-**Windows x64 预览版**　[使用和迁移指南](docs/MihomoLens.md) · [开发与验证](docs/v2-development.md)
+<p align="center"><strong>在一张表里比较 Clash / Mihomo 节点的延迟、站点可用性和上下行速度。</strong></p>
+<p align="center">
+  Windows x64 · v2.0.0-alpha.5 预览版 · <a href="docs/MihomoLens.md">使用指南</a> · <a href="docs/v2-development.md">构建与开发</a> · <a href="LICENSE">GPL-3.0</a>
+</p>
 
-本分支以 Go 与 Mihomo 为测速核心，使用 Wails、Svelte 5 和 TypeScript 构建桌面端。首次延迟、站点检测和传输结果分阶段显示。旧版命令行与 Electron 桌面入口仍可独立构建。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/mihomolens-preview-dark.png">
+  <img src="docs/mihomolens-preview.png" alt="MihomoLens v2 主界面，用 17 个模拟节点对比 7 个站点的可用性、地区和延迟">
+</picture>
 
-![MihomoLens 预览版显示 1000 个模拟节点的测速结果](docs/mihomolens-preview.png)
+*图中使用虚构节点和模拟数据，仅演示界面与操作。实际结果取决于线路、目标站点和测试时间。*
 
-## Clash Speedtest Desktop（v1 兼容版）
+MihomoLens 在 [faceair/clash-speedtest](https://github.com/faceair/clash-speedtest) 的基础上开发，借鉴了原项目直接读取配置、通过内置 Mihomo 核心测试节点的思路。无需另行启动 Clash 或切换系统代理。v2 重构了桌面界面和测速流程，可以先找出能访问目标站点的节点，再单独比较它们的速度。
 
+## 第一次测速
 
-基于 [faceair/clash-speedtest](https://github.com/faceair/clash-speedtest) 增强开发的 **Clash / Mihomo 桌面测速台与命令行工具**。内置 Mihomo 核心直接通过各个节点建立连接，**无需开启系统代理或 TUN 模式**，支持基准延迟、多目标站点 / AI 解锁检测、下载与上传测速、局部复测以及 Clash 配置导出。
+1. **选择配置。** 在顶栏选择本机配置、拖入 YAML 文件，或粘贴订阅链接。想只测几个节点，可以点「预览」勾选后直接测速。
+2. **选择站点。** 点击「站点」勾选常用服务。默认启用 Google、ChatGPT、Gemini、Claude、GitHub、Netflix 和 YouTube，还可以添加自定义检测网址。
+3. **先用「快速」模式。** 点击「开始测速」，表格会逐步显示延迟、地区和各站点的结果。底栏显示进度、耗时和平均延迟，完成后可点击推荐节点查看详情。
+4. **筛选后复测。** 在「全部站点」里选择「Gemini 可用」，勾选感兴趣的节点，切换到「下载」或「完整」，然后点「复测」。这样只对选中的节点进行大流量测试。
 
-![Clash Speedtest Desktop 界面预览](docs/preview.png)
+| 模式 | 检测内容 | 默认每个节点的传输测试量 |
+| --- | --- | --- |
+| 快速 | 基准延迟、丢包、抖动、出口和站点可用性 | 仅发送探测请求 |
+| 下载 | 快速模式的全部内容，加下载速度 | 下载 20 MB |
+| 完整 | 下载模式的全部内容，加上传速度 | 下载 20 MB，上传 10 MB |
 
-## 核心特性
+下载和上传会消耗实际流量。可以在「设置」里调整测试大小、并发、超时和测速地址。
 
-### 1. 桌面测速台（Electron GUI）
-- **免代理直连多路测速**：通过本地环回 HTTP/SSE 引擎调度 Mihomo 核心，不修改系统代理或路由表，支持按 1–24 并发测试代理节点。
-- **AI / 流媒体解锁与多国分流识别**：
-  - 内置 **Google、ChatGPT、Gemini、Claude、GitHub** 以及 **Netflix、YouTube、Disney+、TikTok、Prime Video**（收纳于「流媒体」下拉选单）连通与地区风控检测，并支持自定义 `GET`/`HEAD` 检测站点；**基准测速地址状态与各站点实测结果独立判定**，不会因测速下载源 `403` 或超时误判站点不可用。
-  - 自动探测节点真实出口 IP 与各平台识别国家，自动标出**多国分流**节点（如 `JP/SG 分流`），并支持一键在浏览器打开 `ipfinal` 查看出口 IP 详情。
-  - Gemini 网页版检测以 HTTP 状态、官方地区不可用跳转/文案及黑名单兜底为主（已移除失效的 `45631641` 旧特征判断）；黑名单对齐 Gemini 网页版与 Google Antigravity 官方支持范围（`CN/RU/BY/KP/IR/SY/CU`），不再误判 `HK` / `MO` 等受支持地区。
-  - 默认基准延迟探测改用轻量的 `https://www.gstatic.com/generate_204`（下载测速继续使用 Google Chrome dmg），默认基准延迟超时放宽至 `4s`；基准失败时站点超时仍至少保留 `3s`，减少偶发冷握手导致整行超时的误判。
-- **三种测速模式 & 渐进式局部复测**：
-  - 顶部三段快捷切换：`快速 (fast)`、`下载 (download)`、`完整 (full)`（上传默认使用 `https://speed.cloudflare.com/__up`，支持自建测速服务与独立 `upload-timeout`）。
-  - 支持先用 `fast` 粗筛后勾选优质节点切到 `full` 复测，或直接通过节点悬停按钮 / 右键菜单 / 详情页进行**单节点复测**（自动保留已有高阶传输指标并标注测量时间；复测期间**保持当前排序不跳行**，目标节点原地显示「复测中...」状态）。
-- **订阅解析与便捷管理**：
-  - 支持 Clash YAML、`proxy-providers`（完整兼容 `filter`、`exclude-filter`、`override.proxy-name` 等覆盖字段）、Base64 / 单行 V2Ray / VLESS / VMess / SS / Trojan / Hysteria2 订阅，以及含英文逗号的本地文件名。
-  - 组合式配置输入框自动展示本机 Clash Verge / Clash 友好配置名，内嵌 `▾` 选单快速切换本机与最近配置，支持拖拽 YAML 与随时取消加载。
-- **高效交互与桌面体验**：
-  - **表格与视觉**：顶栏精简合并低频操作至 `更多 ▾` 下拉菜单（聚合更新/参数修改指示点），配置行按「配置源 / 文件 / UA」与「测速模式」左右分段并收紧输入框宽度；测速中保持完成顺序防跳行并展示「测试中 / 排队中」节点，渲染采用事件委托与行签名增量复用；横向冻结节点名列，支持 `完整 / 延迟 / 国家` 单元格显示切换与基准延迟三档快慢色阶；支持搜索防抖、Shift 连选、右键快捷菜单、悬停快捷复制/复测、顶部配置区一键折叠与窄窗口适配。
-  - **通知、更新与主题**：测速中同步窗口标题进度，测完自动弹出推荐节点条与系统桌面通知；内置「关于」弹窗（含软件信息、GitHub 快捷入口与可开关的启动自动静默更新检测），检测到新版本后自动弹出独立提醒弹窗，支持**前往更新**、**关闭**或**跳过此版本**；基于 CSS `light-dark()` 统一浅色 / 深色 / 跟随系统主题变量，支持弹窗焦点管理、菜单方向键导航、`aria-sort`、`prefers-reduced-motion` 与独立状态播报；支持 `Ctrl+Enter`（测速）、`Ctrl+F`（搜索）、`Ctrl+A`（全选）、`R`（复测）、`Esc`（关闭浮层）快捷键。
-- **灵活筛选与安全导出**：
-  - 支持按节点名 / 协议 / 国家 / 出口 IP 搜索，以及「全部 / 基准可达 / AI 全解锁 / 多国分流」带计数芯片与站点、国家下拉筛选（支持点击表头按国家排序与一键清除筛选）。
-  - 支持导出 **仅代理列表（`proxies`）** 或 **完整 Clash 配置（`full_profile`，含 `7890` 端口、策略组与分流规则）**、按 IP 归属地智能重命名（含本地并发 DNS 预解析与 `ip-api` 限流退避）、仅导出可达节点，以及包含出口 IP、识别国家、多国分流与分站点国家列的防公式注入 **CSV 报告**。
-- **隐私与数据安全**：
-  - 渲染进程启用 `sandbox: true` 与 `contextIsolation: true`，后端仅绑定 `127.0.0.1` 随机端口并校验随机 Bearer Token。
-  - 订阅链接与最近配置经 Electron `safeStorage`（系统 DPAPI / Keychain）加密保存；本地历史记录剥离节点密码与密钥字段，并支持单条删除或清空。
+## 怎么读这张表
 
-### 2. 命令行与自动化（CLI）
-- **多平台单文件执行**：无额外 Clash/Mihomo 外部进程依赖；Windows 便携包内自带 `resources\clash-speedtest.exe`，Windows / macOS / Linux 均可直接通过 `go install` 或源码自行编译单文件可执行程序。
-- **灵活筛选与提前结束**：支持正则匹配（`-f`）、关键词屏蔽（`-b`），以及达到指定达标节点数后自动停止测试（`-early-stop`）。
-- **智能重命名与模板**：支持按 IP 归属地与测速结果自动重命名节点，并可通过 `-rename-template` 自定义 Go 模板输出格式。
-- **结果导出与 CI 上传**：支持按延迟、丢包率与上下行速率过滤后输出 Clash YAML，或自动推送结果至 GitHub Gist / GitHub 仓库文件。
+**先看目标站点。** 点击「Gemini」列，节点会按 **✓ 可用 → × 受限 → ! 失败 → — 未测** 分组。第一次点击时组内延迟从低到高，再点一次只反转组内顺序，可用节点始终排在前面。
 
----
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/mihomolens-gemini-dark.png">
+  <img src="docs/mihomolens-gemini.png" alt="模拟结果按 Gemini 排序。可用的 JP 815 ms 排在受限的 CN 612 ms 前面，随后是检测失败和未测的节点">
+</picture>
 
-## 快速开始
+上图中，「日本 · 东京 01」的 Gemini 结果是 **✓ JP 815 ms**。「新加坡 · 线路 01」虽然只用了 **612 ms** 就收到响应，但结果是 **× CN**，所以排在可用组之后。站点返回得快，仍有可能返回地区限制页面。
 
-### 方式 A：直接下载可执行版本（推荐普通用户）
-1. **桌面免安装便携版（Windows x64，带图形界面）**：从 Releases 下载 **`Clash-Speedtest-Desktop-win-x64-portable-<版本号>.zip`**（例如 `Clash-Speedtest-Desktop-win-x64-portable-1.1.1.zip`，约 `128 MB`）并解压到任意文件夹，双击 **`Clash-Speedtest-Desktop.exe`** 即可运行（无需安装 Go 或 Node.js）。
-2. **数据便携隔离**：便携版包含根目录 `PORTABLE` 标记文件，所有设置与加密缓存均保存在同目录 `data\` 下，删除目录即可彻底卸载。
-3. **纯命令行版（CLI，无图形界面）**：便携包内自带 `resources\clash-speedtest.exe`；macOS / Linux 或仅需 CLI 的用户，请参照下文「命令行（CLI）用法」通过 `go install` 或源码自行编译。**命令行版需在终端通过 `-c` 传入配置运行，直接双击会因未指定配置文件而立即退出。**
+**再看各站点识别的地区。** 同一个「日本 · 东京 01」节点，Gemini 识别为 `JP`，Netflix 识别为 `SG`，所以「识别地区」显示 `JP/SG`。节点名称由配置提供，具体服务的检测结果要看对应的站点列。示例中的地区和状态仅用于说明读表方法。
 
-### 方式 B：从源码运行桌面端（Windows / macOS / Linux）
+| 想做什么 | 在界面上怎么操作 |
+| --- | --- |
+| 同时找出几个 AI 服务都可用的节点 | 点「AI 全解锁」。只统计已启用的 ChatGPT、Gemini 和 Claude，且至少要启用一个。 |
+| 找出不同站点识别为不同地区的节点 | 点「多国分流」，再切换到「仅地区」横向比较。 |
+| 查找某条线路或排查失败原因 | 按 `Ctrl+F` 搜索名称、协议、IP 或地区。点节点名查看出口 IP、抖动、丢包率和各站点的响应详情。 |
+| 复测或导出一部分结果 | 先筛选，再勾选节点。没有勾选时，操作范围是当前列表中所有已完成的节点。 |
+| 保存配置或查看以往结果 | 当前结果可导出 Clash 节点列表、完整 YAML 配置或 CSV 报告。「历史记录」最多保留 50 条，历史快照只支持导出 CSV。 |
 
-前置环境：**Go 1.24+** 与 **Node.js 20+**。
+站点检测反映当次请求收到的响应，具体账号能否使用某项功能还取决于服务方。**导出的 YAML 含节点连接凭据，请勿公开分享。**
 
-1. 安装 Electron 运行时依赖：
-   ```bash
-   cd electron
-   npm install
-   cd ..
-   ```
-2. 启动桌面测速台：
-   - **Windows**：双击或执行 `start-desktop.bat`（每次启动前会自动增量编译 `clash-speedtest.exe`）。
-   - **macOS / Linux**：
-     ```bash
-     chmod +x start-desktop.sh
-     ./start-desktop.sh
-     ```
-3. 自行构建 Windows 免安装便携包（输出至 `dist/`）：
-   ```powershell
-   npm --prefix electron run pack:portable
-   # 或直接运行：powershell -ExecutionPolicy Bypass -File .\scripts\build-portable-win.ps1
-   ```
+## 获取与运行
 
----
+Windows x64 需要 Microsoft Edge WebView2 Runtime。可在 [Releases](https://github.com/yin-hen/MihomoLens/releases) 查看已发布的文件。若有 `MihomoLens-<版本号>-windows-amd64.zip`，请完整解压后运行 `MihomoLens.exe`。
 
-## 注意事项（Prerequisites）
+要体验当前 `main` 上的预览版，可用 PowerShell 7、Go 1.26+ 和 Node.js 24 从源码构建。
 
-### 路由器 / 旁路由 / TUN 环境
-在 OpenWRT 或全局 TUN 代理环境下运行本工具时，建议临时关闭代理或为本程序配置 `DIRECT` 规则，避免二次转发影响真实带宽和延迟测速：
-```yaml
-rules:
-  - PROCESS-NAME,clash-speedtest,DIRECT
+```powershell
+git clone https://github.com/yin-hen/MihomoLens.git
+cd MihomoLens
+./scripts/build-mihomolens.ps1
 ```
 
-### Windows CMD / PowerShell 参数引号
-如果订阅 URL 含有 `&` 字符，在 Windows CMD / PowerShell 中请使用双引号包裹：
-```bash
-clash-speedtest -c "https://domain.com/api/v1/client/subscribe?token=secret&flag=meta"
-```
+构建产物在 `dist/`。v2 采用 Go、Mihomo、Wails、Svelte 5 和 TypeScript。详见[使用指南](docs/MihomoLens.md)和[开发与验证](docs/v2-development.md)。
 
----
+在终端或自动化脚本中测速，可以单独构建 [clash-speedtest 命令行工具](docs/cli.md)。CLI 与桌面端共用测速核心，支持 Windows、macOS 和 Linux。
 
-## 命令行（CLI）用法
+## 鸣谢
 
-### 编译或安装二进制
-```bash
-# 直接通过 Go 安装 CLI
-go install github.com/yin-hen/clash-speedtest-desktop@latest
+特别感谢 **[faceair](https://github.com/faceair)** 开源 **[clash-speedtest](https://github.com/faceair/clash-speedtest)**。原项目将订阅解析、节点连接和测速整合在一个工具中，为 MihomoLens 的测速核心和后续桌面端开发打下了基础。
 
-# 或从本地源码构建
-go build -tags=with_gvisor -o clash-speedtest .
-# Windows:
-go build -tags=with_gvisor -o clash-speedtest.exe .
-```
+感谢 [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) 提供代理协议支持，感谢 [Wails](https://github.com/wailsapp/wails) 和 [Svelte](https://github.com/sveltejs/svelte) 为新版桌面界面提供支持。
 
-### 参数说明（`clash-speedtest -h`）
-```text
-Usage of clash-speedtest:
-  -b string
-        block proxies by keywords, use | to separate multiple keywords (example: -b 'rate|x1|1x')
-  -c string
-        config file path, also support http(s) url
-  -concurrent int
-        download concurrent size (default 4)
-  -download-size int
-        download size for testing proxies (default 52428800)
-  -early-stop int
-        stop testing after this many results pass filters (0 disables)
-  -f string
-        filter proxies by name, use regexp (default ".+")
-  -fast
-        fast mode (alias for --speed-mode fast)
-  -gist-address string
-        github gist address or id for updating output (filename uses output basename)
-  -gist-token string
-        github gist token for updating output
-  -listen string
-        listen address for HTTP/SSE API server (default "127.0.0.1:0")
-  -max-latency duration
-        filter latency greater than this value (default 1s)
-  -max-packet-loss float
-        filter packet loss greater than this value(unit: %) (default 100)
-  -min-download-speed float
-        filter download speed less than this value(unit: MB/s) (default 5)
-  -min-upload-speed float
-        filter upload speed less than this value(unit: MB/s, full mode only) (default 2)
-  -output string
-        output config file path
-  -rename
-        rename nodes with IP location and speed (default true)
-  -rename-template string
-        name template for renaming (Go text/template). Placeholders: {{.Flag}}, {{.CountryCode}}, {{.Index}}, {{.Direction}}, {{.Speed}}, {{.SpeedUnit}}, {{.LatencyMs}}, {{.DownloadSpeedMBps}}, {{.UploadSpeedMBps}}. Empty = default format
-  -repo-address string
-        github repository address or owner/repo for updating output
-  -repo-branch string
-        repository branch for uploading output (default: repository default branch)
-  -repo-file-path string
-        repository file path for uploading output (default: output basename)
-  -repo-token string
-        github token for updating repository file
-  -serve
-        run local HTTP/SSE API server for desktop GUI
-  -server-url string
-        server url or direct download url (default "https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg")
-  -speed-mode string
-        speed test mode: fast, download, full (default "download")
-  -timeout duration
-        timeout for testing proxies (default 5s)
-  -ua string
-        User-Agent for fetching config from http(s) URL (default: mihomo kernel UA, e.g. mihomo/1.10.0)
-  -upload-size int
-        upload size for testing proxies (full mode only) (default 20971520)
-  -upload-timeout duration
-        timeout for upload speed test (full mode only) (default 15s)
-  -v    show version information
-  -watch-stdin
-        exit server when stdin closes (used by desktop parent process)
-```
+## 旧版 Clash Speedtest Desktop
 
-### 常用示例
-```bash
-# 1. 使用 HTTP 订阅链接测试（Mihomo 兼容节点建议带 flag=meta）
-clash-speedtest -c "https://domain.com/api/v1/client/subscribe?token=secret&flag=meta"
-
-# 2. 正则筛选香港节点并在本地文件中测速
-clash-speedtest -c ~/.config/clash/config.yaml -f "HK|港"
-
-# 3. 混合多个本地/远程配置源
-clash-speedtest -c "https://domain.com/sub?flag=meta,/home/.config/clash/config.yaml"
-
-# 4. 筛选低延迟高带宽节点并导出 YAML（满足 20 个后提前停止）
-clash-speedtest -c "https://domain.com/sub?flag=meta" -output filtered.yaml -max-latency 800ms -min-download-speed 5 -early-stop 20
-
-# 5. 快速延迟检测模式
-clash-speedtest -c ~/.config/clash/config.yaml -f "HK" -fast
-
-# 6. 上传结果到 GitHub Gist 或仓库
-clash-speedtest -c config.yaml -output result.yaml -gist-token "ghp_xxx" -gist-address "https://gist.github.com/user/abc123"
-clash-speedtest -c config.yaml -output result.yaml -repo-token "ghp_xxx" -repo-address "user/repo" -repo-file-path "configs/result.yaml"
-```
-
----
-
-## 自建测速服务端 & 测速原理
-
-默认延迟探测使用 `https://www.gstatic.com/generate_204`，下载测速使用 `https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg`（因 `speed.cloudflare.com` 对部分代理 IP 容易返回 `403`）。当 `--server-url` 不带路径时（如自建 `download-server`），程序会自动使用 `/__down` 与 `/__up` 完成延迟与双向测速：
-
-```bash
-go build -o download-server ./download-server
-./download-server
-
-# 客户端测速
-clash-speedtest --server-url "http://your-server-ip:8080" --speed-mode full
-```
-
-> 安全建议：切勿把订阅链接、Gist/Repo PAT 等凭据提交至公共 Git 仓库；桌面端历史与配置导出请妥善保管本地文件。
-
----
-
-## 开发测试
-
-```bash
-# Go 静态检查与全量单元测试
-go vet ./...
-go test -count=1 ./...
-
-# Electron 前端状态、防抖与无障碍辅助单元测试
-npm --prefix electron test
-```
-
-## 开源协议与致谢
-
-- 原项目：[faceair/clash-speedtest](https://github.com/faceair/clash-speedtest)
-- 核心代理协议实现：[MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo)
-- 许可证：[GPL-3.0](LICENSE)
+`main` 只提供 MihomoLens v2 桌面端。旧版 Electron 源码、启动脚本和历史导出工具已归档到 [`legacy/v1` 分支](https://github.com/yin-hen/MihomoLens/tree/legacy/v1)。需要带回旧版记录时，请参阅[迁移步骤](docs/MihomoLens.md#从-v1-迁移)。
