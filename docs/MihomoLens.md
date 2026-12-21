@@ -1,4 +1,4 @@
-# MihomoLens 2.0.0-alpha.3
+# MihomoLens 2.0.0-alpha.4
 
 Windows x64 预览版，使用 Go、Mihomo、Wails、Svelte 5 和 TypeScript。项目早期基于 [faceair/clash-speedtest](https://github.com/faceair/clash-speedtest) 增强开发，沿用原项目的许可证与致谢。此版本用于本地试用，保留了 v1 的 Electron 版和命令行入口。
 
@@ -13,6 +13,7 @@ Windows x64 预览版，使用 Go、Mihomo、Wails、Svelte 5 和 TypeScript。�
 
 ## 查看和排序
 
+- 顶部的雷达图标保留版本提示。点击右上角的主题按钮，可在跟随系统、浅色和深色之间切换。支持自定义标题栏配色的 Windows 会将标题栏与工具栏调成相同的底色。
 - 点击 Gemini 等站点表头，结果始终按「✓ 可用 → × 受限 → ! 失败 → — 未测」分组。首次点击时各组内延迟从低到高，再点一次改为从高到低。组内没有延迟数据的节点排在该组末尾。
 - 想只看可用节点，在「全部站点」中选择「Gemini 可用」。点击「基准延迟」可按节点自身的基准延迟排序。数字下方的短线越短，延迟越低，达到 500 ms 后显示满格。
 - Ctrl+Enter 开始或停止测速，Ctrl+F 搜索，Ctrl+A 全选当前列表，Shift+单击连续勾选，R 复测，Esc 关闭弹窗或清除筛选。可在「关于」中关闭启动更新检查。更新按钮打开原仓库的发布页，不会自动下载安装。

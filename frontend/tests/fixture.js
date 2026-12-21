@@ -33,6 +33,15 @@ window.runtime = {
   },
   OnFileDrop() {},
   OnFileDropOff() {},
+  WindowSetLightTheme() {
+    window.captionTheme = 'light'
+  },
+  WindowSetDarkTheme() {
+    window.captionTheme = 'dark'
+  },
+  WindowSetSystemDefaultTheme() {
+    window.captionTheme = 'auto'
+  },
 }
 window.go = {
   main: {

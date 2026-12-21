@@ -123,15 +123,36 @@ try {
   })
   console.log('55 nodes / 7 sites', density)
 
-  assert.ok(density.headerY <= 120, 'Space above table exceeded 120px')
+  assert.ok(density.headerY <= 104, 'Space above table exceeded 104px')
   assert.equal(density.rowHeight, 36)
   assert.ok(density.fullRows >= 17, 'Expected at least 17 complete rows')
   assert.ok(await page.locator('.scroll').evaluate((el) => el.scrollWidth <= el.clientWidth))
+  const sourceWidth = await page.locator('.source').evaluate((el) => el.clientWidth)
+  console.log('Source width', sourceWidth)
+  assert.ok(sourceWidth >= 490, 'Expected the extra space from the compact logo to reach the source field')
+  const checkTheme = async (theme, background) => {
+    assert.equal(await page.evaluate(() => window.captionTheme), theme)
+    assert.equal(
+      await page.locator('header').evaluate((el) => getComputedStyle(el).backgroundColor),
+      background,
+    )
+  }
+  const light = 'rgb(243, 243, 243)'
+  const dark = 'rgb(11, 33, 48)'
+  await checkTheme('auto', light)
   await page.mouse.move(0, 0)
   await snap('layout')
   await page.emulateMedia({ colorScheme: 'dark' })
+  await checkTheme('auto', dark)
   await snap('layout-dark')
+  await page.getByTitle('主题 · 跟随系统').click()
+  await checkTheme('light', light)
   await page.emulateMedia({ colorScheme: 'light' })
+  await page.getByTitle('主题 · 浅色').click()
+  await checkTheme('dark', dark)
+  await page.getByTitle('主题 · 深色').click()
+  await checkTheme('auto', light)
+  console.log('Toolbar and title bar theme selection OK')
   const view = page.locator('.scroll')
   await view.evaluate((el) => (el.scrollTop = el.scrollHeight))
   await btn('US Seattle 0055').waitFor()

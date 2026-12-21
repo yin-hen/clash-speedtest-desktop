@@ -59,6 +59,12 @@
   })
   $effect(() => {
     document.documentElement.dataset.theme = p.theme
+    if (!w.ready || !window.runtime) return
+    if (p.theme === 'light') window.runtime.WindowSetLightTheme()
+    else if (p.theme === 'dark') window.runtime.WindowSetDarkTheme()
+    else window.runtime.WindowSetSystemDefaultTheme()
+  })
+  $effect(() => {
     if (!w.ready) return
     const value = JSON.stringify({
       ...p,
@@ -103,10 +109,9 @@
   <title>{w.busy ? '[' + w.metrics.total + '/' + w.rows.length + '] ' : ''}MihomoLens · 节点测速</title>
 </svelte:head>
 <header>
-  <div class="brand inline" title={'MihomoLens v' + version}>
-    <div class="mark"><Radar size={28} /></div>
-    <h1>MihomoLens</h1>
-  </div>
+  <h1 class="brand" title={'MihomoLens v' + version}>
+    <Radar size={25} strokeWidth={2.2} /><span class="sr">MihomoLens</span>
+  </h1>
   <div class="inline configline">
     <div class="source">
       <button class="ghost" disabled={w.busy} title="本机与最近配置" onclick={() => (w.dialog = 'sources')}>
@@ -137,7 +142,12 @@
         <ChevronDown />
       </button>
     </div>
-    <button title="预览节点" disabled={w.busy || !p.configInput || !w.ready} onclick={() => w.inspect()}>
+    <button
+      class="ghost"
+      title="预览节点"
+      disabled={w.busy || !p.configInput || !w.ready}
+      onclick={() => w.inspect()}
+    >
       <Eye /><span class="wide">预览</span>
     </button>
 
@@ -153,7 +163,7 @@
     </div>
 
     <button
-      class="sites-btn"
+      class="ghost sites-btn"
       title={siteTitle}
       aria-haspopup="dialog"
       aria-label={'管理检测站点，已启用 ' + enabled.length + ' 个'}

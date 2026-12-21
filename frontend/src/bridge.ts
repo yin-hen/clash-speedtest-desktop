@@ -139,6 +139,9 @@ declare global {
       EventsOn(name: string, cb: (e: Progress) => void): () => void
       OnFileDrop(cb: (x: number, y: number, paths: string[]) => void, onlyTarget: boolean): void
       OnFileDropOff(): void
+      WindowSetLightTheme(): void
+      WindowSetDarkTheme(): void
+      WindowSetSystemDefaultTheme(): void
       ClipboardSetText(text: string): Promise<boolean>
     }
   }

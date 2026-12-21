@@ -47,10 +47,25 @@ func run() error {
 }
 
 func application(d *Desktop, dir string, assets fs.FS) *options.App {
+	// Match the toolbar in frontend/src/style.css, including when the window loses focus.
+	lightBar := winopts.RGB(243, 243, 243)
+	darkBar := winopts.RGB(11, 33, 48)
+	const systemBorder = -1
 	return &options.App{
 		Title: "MihomoLens · 节点测速", Width: 1320, Height: 840, MinWidth: 780, MinHeight: 540,
 		AssetServer: &assetserver.Options{Assets: assets}, BackgroundColour: options.NewRGB(247, 249, 251),
-		Windows:     &winopts.Options{WebviewUserDataPath: filepath.Join(dir, "WebView"), WindowClassName: "MihomoLens"},
+		Windows: &winopts.Options{
+			WebviewUserDataPath: filepath.Join(dir, "WebView"),
+			WindowClassName:     "MihomoLens",
+			CustomTheme: &winopts.ThemeSettings{
+				LightModeTitleBar: lightBar, LightModeTitleBarInactive: lightBar,
+				LightModeTitleText: winopts.RGB(23, 23, 23), LightModeTitleTextInactive: winopts.RGB(100, 100, 100),
+				LightModeBorder: systemBorder, LightModeBorderInactive: systemBorder,
+				DarkModeTitleBar: darkBar, DarkModeTitleBarInactive: darkBar,
+				DarkModeTitleText: winopts.RGB(244, 250, 252), DarkModeTitleTextInactive: winopts.RGB(163, 185, 195),
+				DarkModeBorder: systemBorder, DarkModeBorderInactive: systemBorder,
+			},
+		},
 		DragAndDrop: &options.DragAndDrop{EnableFileDrop: true, DisableWebViewDrop: true},
 		OnStartup:   func(ctx context.Context) { d.ctx = ctx },
 		OnShutdown:  func(context.Context) { d.session.Stop("") },
