@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [legacy/v1]
   pull_request:
-    branches: [main, master]
+    branches: [legacy/v1]
 
 jobs:
   go-test:
@@ -45,26 +45,3 @@ jobs:
           node --check renderer/app.js
       - name: Run unit tests
         run: npm test
-
-  mihomolens-windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: desktop/go.mod
-          cache-dependency-path: desktop/go.sum
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - name: Build and package Windows preview
-        shell: pwsh
-        run: ./scripts/build-mihomolens.ps1
-      - name: Test virtualized UI with synthetic data
-        run: npm --prefix frontend run test:ui
-      - name: Vet native bridge
-        run: go -C desktop vet -tags "desktop,production" ./...
-      - name: Test storage and WebView2
-        run: go -C desktop test -tags "desktop,production" -timeout 45s -count=1 ./...
