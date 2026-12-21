@@ -9,3 +9,5 @@ coverage.out
 Thumbs.db
 electron/node_modules/
 electron/dist/
+frontend/node_modules/
+frontend/test-results/
