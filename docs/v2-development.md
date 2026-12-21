@@ -12,6 +12,12 @@
 
 已安装相同依赖时可传 `-SkipInstall`。只修改 Go 且确认 `frontend/dist` 为最新产物时可传 `-SkipFrontendBuild`。更改前端后需要重新构建桌面程序。直接打开 Vite 页面没有原生桥接，完整体验请使用编译后的 EXE。
 
+### Windows 图标
+
+打包脚本运行 `go -C desktop run ./cmd/appicon`，从 `desktop/assets/mihomolens.ico` 生成本地资源文件 `desktop/icon_windows_amd64.syso`。Go 在编译时将图标嵌入 EXE。标题栏和窗口类共用一组 16 至 256 像素的图标，无需在程序旁分发 ICO 文件。
+
+更新图标时，先修改 `desktop/assets/mihomolens.svg`，再运行 `node frontend/scripts/build-icon.mjs`，将生成的 ICO 和 SVG 一同提交。该命令使用前端依赖中的 Playwright 和本机 Chrome，可用环境变量 `BROWSER_CHANNEL=msedge` 切换到 Edge。
+
 ## 结构
 
 - `speedtester` 继续负责 Mihomo 适配、配置加载、延迟、站点和传输测试。`RunPipeline` 仅用于新桌面端，四个独立工作队列由同一上下文取消。首个成功探测结果是临时值，完整统计仍沿用已有的采样逻辑。

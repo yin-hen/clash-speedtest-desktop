@@ -6,6 +6,9 @@ require gopkg.in/yaml.v2 v2.4.0
 
 require (
 	github.com/metacubex/mihomo v1.19.19 // indirect
+	github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646 // indirect
+	github.com/tc-hib/winres v0.3.1
+	golang.org/x/image v0.41.0 // indirect
 	golang.org/x/term v0.46.0 // indirect
 )
 

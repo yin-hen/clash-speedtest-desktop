@@ -11,3 +11,4 @@ electron/node_modules/
 electron/dist/
 frontend/node_modules/
 frontend/test-results/
+desktop/icon_windows_amd64.syso

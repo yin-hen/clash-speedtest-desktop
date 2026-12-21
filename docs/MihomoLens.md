@@ -1,4 +1,4 @@
-# MihomoLens 2.0.0-alpha.4
+# MihomoLens 2.0.0-alpha.5
 
 Windows x64 预览版，使用 Go、Mihomo、Wails、Svelte 5 和 TypeScript。项目早期基于 [faceair/clash-speedtest](https://github.com/faceair/clash-speedtest) 增强开发，沿用原项目的许可证与致谢。此版本用于本地试用，保留了 v1 的 Electron 版和命令行入口。
 

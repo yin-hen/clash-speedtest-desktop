@@ -27,6 +27,7 @@ try {
     npm --prefix frontend run build
   }
   if (-not (Test-Path -LiteralPath 'frontend\dist\index.html')) { throw 'Missing frontend assets' }
+  go -C desktop run ./cmd/appicon
   go -C desktop build -trimpath -tags 'desktop,production' -ldflags '-s -w -H windowsgui' -o $exe .
   Copy-Item -LiteralPath 'LICENSE' -Destination $package -Force
   Copy-Item -LiteralPath 'docs\MihomoLens.md' -Destination $package -Force
