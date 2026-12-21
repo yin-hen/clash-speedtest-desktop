@@ -2,6 +2,7 @@ import {
   applyJobSnapshot,
   buildDatedExportFilename,
   buildResultsCsv,
+  buildMigration,
   canStartNewJob,
   classifyLatencyBadge,
   classifySiteBadge,
@@ -3310,6 +3311,21 @@ function wireEvents() {
 
   // History modal events
   dom.closeHistoryModalBtn.addEventListener('click', closeHistoryModal);
+  document.getElementById('migrateBtn').addEventListener('click', async () => {
+    if (!window.confirm('迁移文件包含节点名称、出口 IP、测速结果和部分设置，为明文 JSON。请妥善保管。继续导出？')) return;
+    try {
+      const prefs = JSON.parse(localStorage.getItem(STORAGE_KEYS.CONFIG) || '{}');
+      const data = JSON.stringify(buildMigration(appState.historyRuns, prefs));
+      const saved = await window.desktopAPI.saveTextFile(data, {
+        title: '导出到 MihomoLens', defaultName: 'MihomoLens-v1.json',
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+      });
+      if (saved?.saved) showToast('迁移文件已保存', 'ok');
+    } catch (err) {
+      showToast('无法保存迁移文件，请检查文件路径。', 'error');
+    }
+  });
+
   dom.clearHistoryBtn.addEventListener('click', () => {
     if (appState.historyRuns.length === 0) return;
     if (!window.confirm('确定清空全部本地历史测速记录吗？')) return;

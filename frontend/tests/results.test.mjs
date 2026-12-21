@@ -20,3 +20,34 @@ test('release checks respect prerelease status', () => {
   assert.equal(newer('2.0.0-alpha.1', 'v2.0.0'), true)
   assert.equal(newer('2.0.0', 'v2.0.0-alpha.1'), false)
 })
+
+import { parseMigration } from '../src/migration.ts'
+test('legacy import limits settings, preserves timestamps and rejects malformed results', () => {
+  const data = {
+    format: 'MihomoLens-v1',
+    preferences: { configInput: 'excluded', theme: 'dark', nodeConcurrent: 93 },
+    history: [
+      {
+        Time: 123,
+        Mode: 'fast',
+        Sites: [],
+        Results: [
+          {
+            proxyName: 'demo',
+            latencyMs: 10,
+            jitterMs: 0,
+            packetLoss: 0,
+            downloadSpeed: 0,
+            uploadSpeed: 0,
+            siteResults: [],
+          },
+        ],
+      },
+    ],
+  }
+  const migrated = parseMigration(JSON.stringify(data))
+  assert.deepEqual(migrated.preferences, { theme: 'dark' })
+  assert.equal(migrated.history[0].ID, 'v1-123')
+  data.history[0].Results.push(data.history[0].Results[0])
+  assert.throws(() => parseMigration(JSON.stringify(data)))
+})

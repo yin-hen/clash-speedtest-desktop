@@ -111,6 +111,7 @@ export interface Bridge {
   SavePreferences(value: string): Promise<void>
   Profiles(): Promise<{ Name: string; Path: string }[]>
   Pick(): Promise<string>
+  PickMigration(): Promise<string>
   Run(
     id: string,
     req: Request,

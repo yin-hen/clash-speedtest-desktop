@@ -6,6 +6,26 @@
   import { modes, type Workbench } from './workbench.svelte'
   import { speed, stages, regions } from './results'
   let { w }: { w: Workbench } = $props()
+  import { parseMigration } from './migration'
+  async function migrate() {
+    try {
+      const text = await api!.PickMigration()
+      if (!text) return
+      const { preferences, history } = parseMigration(text)
+      const existing = new Set(w.history.map((h) => h.ID))
+      let count = 0
+      for (const h of history) {
+        if (existing.has(h.ID)) continue
+        await api!.Remember(h)
+        count++
+      }
+      Object.assign(p, preferences)
+      await w.list()
+      w.toast('已导入设置和 ' + count + ' 条历史记录')
+    } catch (e) {
+      w.fail(e)
+    }
+  }
   let modal: HTMLDialogElement
   const titles = {
     settings: '高级设置',
@@ -309,6 +329,9 @@
       <button class="primary" onclick={() => w.run(true)}>开始复测</button>
     {:else if w.dialog === 'history'}
       <p>最多保留 50 条记录，恢复后可查看结果和导出 CSV。</p>
+      <button onclick={migrate} title="从 v1 迁移文件导入历史、主题、模式、并发与延迟超时">
+        导入 v1 历史和偏好
+      </button>
       {#each w.history as h (h.ID)}
         <div class="inline">
           <button class="entry" onclick={() => w.recall(h.ID)}>

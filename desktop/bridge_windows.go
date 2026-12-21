@@ -20,7 +20,6 @@ import (
 	"gopkg.in/yaml.v2"
 )
 
-const version = "2.0.0-alpha.1"
 const repo = "yin-hen/clash-speedtest-desktop"
 
 type Desktop struct {
@@ -140,4 +139,25 @@ func (d *Desktop) OpenIP(ip string) {
 	if net.ParseIP(ip) != nil {
 		runtime.BrowserOpenURL(d.ctx, "https://ipfinal.com/ip?q="+ip)
 	}
+}
+
+func (d *Desktop) PickMigration() (string, error) {
+	path, err := runtime.OpenFileDialog(d.ctx, runtime.OpenDialogOptions{Title: "导入旧版历史与偏好", Filters: []runtime.FileFilter{{DisplayName: "MihomoLens v1", Pattern: "*.json"}}})
+	if err != nil || path == "" {
+		return "", err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	const limit = 16 << 20
+	b, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return "", err
+	}
+	if len(b) > limit {
+		return "", errors.New("迁移文件过大")
+	}
+	return string(b), nil
 }

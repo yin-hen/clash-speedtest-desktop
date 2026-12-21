@@ -734,3 +734,27 @@ export function buildResultsCsv(results, sites = [], mode = 'fast') {
 
   return `\uFEFF${rows.join('\r\n')}`;
 }
+
+// Only transfer display values. Error text, configuration, URLs and source
+// addresses may contain secrets and must not be part of a portable export.
+export function buildMigration(runs, prefs) {
+  return {
+    format: 'MihomoLens-v1',
+    preferences: {
+      theme: prefs.theme, mode: prefs.mode, nodeConcurrent: Number(prefs.nodeConcurrent),
+      maxLatencyMs: Math.round(Number(prefs.latencyTimeoutSec) * 1000),
+    },
+    history: runs.slice(0, 5).filter((run) => run.results?.length).map((run) => ({
+      Time: run.timestamp, Mode: run.mode,
+      Sites: (run.sites || []).map(({ id, name }) => ({ id, name })),
+      Results: run.results.map((r) => ({
+        proxyName: r.proxyName, proxyType: r.proxyType, exitIp: r.exitIp, exitRegion: r.exitRegion,
+        siteRegions: r.siteRegions, multiRegion: r.multiRegion, latencyMs: r.latencyMs || 0,
+        jitterMs: r.jitterMs || 0, packetLoss: r.packetLoss || 0,
+        downloadSpeed: r.downloadSpeed || 0, uploadSpeed: r.uploadSpeed || 0,
+        siteResults: (r.siteResults || []).map(({ id, name, status, status_code, latency_ms, region }) =>
+          ({ id, name, status, status_code, latency_ms, region })),
+      })),
+    })),
+  };
+}
