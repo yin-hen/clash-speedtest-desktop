@@ -1,4 +1,13 @@
-# Clash Speedtest Desktop
+# MihomoLens · v2 开发分支
+
+**Windows x64 预览版**　[使用和迁移指南](docs/MihomoLens.md) · [开发与验证](docs/v2-development.md)
+
+本分支以 Go 与 Mihomo 为测速核心，使用 Wails、Svelte 5 和 TypeScript 构建桌面端。首次延迟、站点检测和传输结果分阶段显示。旧版命令行与 Electron 桌面入口仍可独立构建。
+
+![MihomoLens 预览版显示 1000 个模拟节点的测速结果](docs/mihomolens-preview.png)
+
+## Clash Speedtest Desktop（v1 兼容版）
+
 
 基于 [faceair/clash-speedtest](https://github.com/faceair/clash-speedtest) 增强开发的 **Clash / Mihomo 桌面测速台与命令行工具**。内置 Mihomo 核心直接通过各个节点建立连接，**无需开启系统代理或 TUN 模式**，支持基准延迟、多目标站点 / AI 解锁检测、下载与上传测速、局部复测以及 Clash 配置导出。
 
