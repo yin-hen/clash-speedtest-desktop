@@ -1217,7 +1217,11 @@ function computeRowSignature(result, idx, isExpanded, isSelected, isBusy, isRete
     mode,
     isBusy ? 1 : 0,
     sitesKey,
-    result.latency ?? '',
+    result.latencyMs ?? '',
+    result.latencyStatusCode ?? '',
+    result.jitterMs ?? '',
+    result.packetLoss ?? '',
+    result.exitRegion || '',
     result.latencyError || '',
     result.exitIp || '',
     result.downloadSpeed ?? '',
@@ -2293,30 +2297,6 @@ async function handleStartTest(options = {}) {
   const createCtrl = new AbortController();
   appState.createJobAbortController = createCtrl;
 
-  // 非复测时静默预取节点清单，在测速中展示“测试中 / 排队中”行
-  if (!isRetest) {
-    void apiRequest('/api/preview', {
-      method: 'POST',
-      signal: createCtrl.signal,
-      body: JSON.stringify({
-        configInput: dom.configInput.value,
-        userAgent: getEffectiveUserAgent(),
-        filterRegex: dom.filterRegexInput.value,
-        blockKeywords: dom.blockKeywordsInput.value,
-      }),
-    })
-      .then((preview) => {
-        if (appState.jobStatus !== 'starting' && appState.jobStatus !== 'running') return;
-        const rawList = Array.isArray(preview?.proxies) ? preview.proxies : [];
-        const targetSet = targetNames ? new Set(targetNames) : null;
-        appState.pendingProxies = targetSet ? rawList.filter((p) => targetSet.has(p.name)) : rawList;
-        scheduleTableRender();
-      })
-      .catch(() => {
-        // 预览失败不影响正常测速
-      });
-  }
-
   updateActionButtons();
   renderProgressAndStats();
   renderQuickFilterChips();
@@ -2368,6 +2348,10 @@ async function handleStartTest(options = {}) {
 
     appState.jobId = job.jobId;
     appState.jobStatus = job.status;
+    if (!isRetest && Array.isArray(job.proxies)) {
+      appState.pendingProxies = job.proxies;
+      scheduleTableRender();
+    }
     appState.totalCount = job.total;
     appState.completedCount = job.completed;
     appState.jobStartedAt = Date.now();

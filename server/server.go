@@ -424,7 +424,9 @@ func (s *Server) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 		job.finish(jobStatusCompleted, "")
 	}()
 
-	writeJSON(w, http.StatusCreated, job.snapshot())
+	created := job.snapshot()
+	created.Proxies = app.Summaries(proxies)
+	writeJSON(w, http.StatusCreated, created)
 }
 
 func (s *Server) handleGetJob(w http.ResponseWriter, r *http.Request) {

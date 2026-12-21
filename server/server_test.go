@@ -156,7 +156,7 @@ func TestJobLifecycleAndExport(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&created); err != nil {
 		t.Fatalf("decode job failed: %v", err)
 	}
-	if created.JobID == "" || created.Total != 1 {
+	if created.JobID == "" || created.Total != 1 || len(created.Proxies) != 1 || created.Proxies[0].Name != "local-test" {
 		t.Fatalf("unexpected created job: %+v", created)
 	}
 

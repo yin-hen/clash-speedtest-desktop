@@ -86,6 +86,7 @@ type ResultDTO struct {
 }
 
 type JobSnapshotDTO struct {
+	Proxies   []ProxySummaryDTO        `json:"proxies,omitempty"`
 	JobID     string                   `json:"jobId"`
 	Status    string                   `json:"status"`
 	Mode      string                   `json:"mode"`
