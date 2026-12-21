@@ -120,6 +120,7 @@ func Prepare(req CreateJobRequest) (*speedtester.SpeedTester, []speedtester.Site
 
 	return tester, normalizedSites, nil
 }
+
 func Preview(req PreviewRequest) (*speedtester.SpeedTester, error) {
 	return buildSpeedTesterFromInputs(
 		req.ConfigInput,
@@ -134,6 +135,7 @@ func Preview(req PreviewRequest) (*speedtester.SpeedTester, error) {
 	)
 
 }
+
 func Summaries(proxies map[string]*speedtester.CProxy) []ProxySummaryDTO {
 	list := make([]ProxySummaryDTO, 0, len(proxies))
 	for name, p := range proxies {

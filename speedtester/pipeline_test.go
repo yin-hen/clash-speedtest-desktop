@@ -33,7 +33,7 @@ func TestDesktopPipeline(t *testing.T) {
 	stages := map[string][]Stage{}
 	st.RunPipeline(context.Background(), nodes, func(s Stage, r Result) {
 		stages[r.ProxyName] = append(stages[r.ProxyName], s)
-		if s == Measured && (r.Latency <= 0 || r.DownloadSize != 0) {
+		if (s == Sampled || s == Measured) && (r.Latency <= 0 || r.DownloadSize != 0) {
 			t.Errorf("wrong checkpoint: %+v", r)
 		}
 		if s == Complete && (r.UploadError != "" || r.DownloadError != "") {
@@ -41,7 +41,7 @@ func TestDesktopPipeline(t *testing.T) {
 		}
 	})
 	for name := range nodes {
-		if !reflect.DeepEqual(stages[name], []Stage{Measuring, Measured, Checked, Downloading, Downloaded, Uploading, Complete}) {
+		if !reflect.DeepEqual(stages[name], []Stage{Measuring, Sampled, Measured, Checked, Downloading, Downloaded, Uploading, Complete}) {
 			t.Errorf("%s: %v", name, stages)
 		}
 	}

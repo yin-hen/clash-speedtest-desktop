@@ -13,6 +13,7 @@ type Stage string
 
 const (
 	Measuring   Stage = "latency"
+	Sampled     Stage = "sample"
 	Measured    Stage = "measured"
 	Probing     Stage = "sites"
 	Checked     Stage = "checked"
@@ -82,7 +83,10 @@ func (st *SpeedTester) RunPipeline(ctx context.Context, proxies map[string]*CPro
 	parallel := min(24, max(1, st.config.NodeConcurrent))
 	measured := pool(pending, parallel, func(w *nodeWork) bool {
 		publish(Measuring, w)
-		w.timeout = st.measureLatency(ctx, w.proxy, w.result)
+		w.timeout = st.measureLatency(ctx, w.proxy, w.result, func(sample time.Duration) {
+			w.result.Latency = sample
+			publish(Sampled, w)
+		})
 		publish(Measured, w)
 		return true
 	})

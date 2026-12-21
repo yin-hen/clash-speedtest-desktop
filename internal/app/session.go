@@ -21,6 +21,7 @@ type Event struct {
 }
 
 type Report struct {
+	Nodes     []ProxySummaryDTO
 	Cancelled bool
 	Results   []ResultDTO
 }
@@ -120,7 +121,8 @@ func (s *Session) Run(parent context.Context, id string, req CreateJobRequest, r
 		s.source = req.ConfigInput
 	}
 	s.mu.Unlock()
-	send(Event{ID: id, Nodes: Summaries(proxies)})
+	nodes := Summaries(proxies)
+	send(Event{ID: id, Nodes: nodes})
 	// A single consumer batches checkpoints. The final reply also reconciles
 	// completed nodes in case a frame was missed or the view was suspended.
 	stream := make(chan Update, 128)
@@ -152,7 +154,7 @@ func (s *Session) Run(parent context.Context, id string, req CreateJobRequest, r
 			}
 		}
 	}()
-	report := Report{Results: make([]ResultDTO, 0, len(proxies))}
+	report := Report{Nodes: nodes, Results: make([]ResultDTO, 0, len(proxies))}
 	tester.RunPipeline(ctx, proxies, func(stage speedtester.Stage, r speedtester.Result) {
 		if stage == speedtester.Complete {
 			s.mu.Lock()

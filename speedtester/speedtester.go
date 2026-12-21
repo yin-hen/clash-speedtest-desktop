@@ -1128,7 +1128,7 @@ func (st *SpeedTester) testProxy(name string, proxy *CProxy) *Result {
 func (st *SpeedTester) testProxyContext(ctx context.Context, name string, proxy *CProxy) *Result {
 
 	result := newNodeResult(name, proxy)
-	timeout := st.measureLatency(ctx, proxy, result)
+	timeout := st.measureLatency(ctx, proxy, result, nil)
 	st.measureSites(ctx, proxy, result, timeout)
 	if st.skipTransfer(result) || ctx.Err() != nil {
 		return result
@@ -1158,7 +1158,7 @@ func newNodeResult(name string, proxy *CProxy) *Result {
 	return result
 }
 
-func (st *SpeedTester) measureLatency(ctx context.Context, proxy *CProxy, result *Result) time.Duration {
+func (st *SpeedTester) measureLatency(ctx context.Context, proxy *CProxy, result *Result, first func(time.Duration)) time.Duration {
 	pingTimeout := st.config.MaxLatency
 	if pingTimeout <= 0 {
 		pingTimeout = st.config.Timeout
@@ -1168,7 +1168,7 @@ func (st *SpeedTester) measureLatency(ctx context.Context, proxy *CProxy, result
 	}
 
 	// 1. 首先进行延迟测试
-	latencyResult := st.testLatencyContext(ctx, proxy, pingTimeout)
+	latencyResult := st.sampleLatency(ctx, proxy, pingTimeout, first)
 	result.Latency = latencyResult.avgLatency
 	result.Jitter = latencyResult.jitter
 	result.PacketLoss = latencyResult.packetLoss
@@ -1330,6 +1330,10 @@ func summarizeLatencyProbeError(err error) string {
 }
 
 func (st *SpeedTester) testLatencyContext(ctx context.Context, proxy constant.Proxy, minLatency time.Duration) *latencyResult {
+	return st.sampleLatency(ctx, proxy, minLatency, nil)
+}
+
+func (st *SpeedTester) sampleLatency(ctx context.Context, proxy constant.Proxy, minLatency time.Duration, first func(time.Duration)) *latencyResult {
 	client := st.createClient(proxy, minLatency)
 	defer client.CloseIdleConnections()
 
@@ -1399,6 +1403,9 @@ func (st *SpeedTester) testLatencyContext(ctx context.Context, proxy constant.Pr
 			continue
 		}
 		latencies = append(latencies, time.Since(start))
+		if len(latencies) == 1 && first != nil {
+			first(latencies[0])
+		}
 	}
 
 	if len(latencies) == 0 {
