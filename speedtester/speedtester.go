@@ -1126,6 +1126,21 @@ func (st *SpeedTester) testProxy(name string, proxy *CProxy) *Result {
 }
 
 func (st *SpeedTester) testProxyContext(ctx context.Context, name string, proxy *CProxy) *Result {
+
+	result := newNodeResult(name, proxy)
+	timeout := st.measureLatency(ctx, proxy, result)
+	st.measureSites(ctx, proxy, result, timeout)
+	if st.skipTransfer(result) || ctx.Err() != nil {
+		return result
+	}
+	st.measureDownload(ctx, proxy, result)
+	if st.shouldUpload(result) {
+		st.measureUpload(ctx, proxy, result)
+	}
+	return result
+}
+
+func newNodeResult(name string, proxy *CProxy) *Result {
 	result := &Result{
 		ProxyName:   name,
 		ProxyType:   proxy.Type().String(),
@@ -1140,6 +1155,10 @@ func (st *SpeedTester) testProxyContext(ctx context.Context, name string, proxy 
 		}
 	}
 
+	return result
+}
+
+func (st *SpeedTester) measureLatency(ctx context.Context, proxy *CProxy, result *Result) time.Duration {
 	pingTimeout := st.config.MaxLatency
 	if pingTimeout <= 0 {
 		pingTimeout = st.config.Timeout
@@ -1156,6 +1175,10 @@ func (st *SpeedTester) testProxyContext(ctx context.Context, name string, proxy 
 	result.LatencyStatusCode = latencyResult.statusCode
 	result.LatencyError = latencyResult.errMsg
 
+	return pingTimeout
+}
+
+func (st *SpeedTester) measureSites(ctx context.Context, proxy *CProxy, result *Result, pingTimeout time.Duration) {
 	// 1.5 按需并行测试多目标站点与 AI 站点可用性：
 	// 即使基准测速源不可达或返回 403/5xx，也独立实测站点连通性；若基准超时且无 HTTP 响应，将站点超时收窄至 pingTimeout 避免死节点长时间阻塞。
 	if len(st.siteTargets) > 0 && ctx.Err() == nil {
@@ -1163,7 +1186,7 @@ func (st *SpeedTester) testProxyContext(ctx context.Context, name string, proxy 
 		if siteTimeout <= 0 {
 			siteTimeout = 5 * time.Second
 		}
-		if result.PacketLoss >= 100 && latencyResult.statusCode == 0 {
+		if result.PacketLoss >= 100 && result.LatencyStatusCode == 0 {
 			minSiteTimeout := max(pingTimeout, 3*time.Second)
 			if minSiteTimeout < siteTimeout {
 				siteTimeout = minSiteTimeout
@@ -1206,27 +1229,23 @@ func (st *SpeedTester) testProxyContext(ctx context.Context, name string, proxy 
 		result.SiteRegions = regions
 		result.MultiRegion = multi
 	}
+}
 
-	if st.mode.IsFast() || result.PacketLoss == 100 || ctx.Err() != nil {
-		return result
-	}
-	if st.config.OutputPath != "" && st.config.MaxPacketLoss < 100 && latencyResult.packetLoss > st.config.MaxPacketLoss {
-		return result
-	}
-	if st.config.OutputPath != "" && st.config.MaxLatency > 0 && latencyResult.avgLatency > st.config.MaxLatency {
-		return result
-	}
+func (st *SpeedTester) skipTransfer(r *Result) bool {
+	c := st.config
+	return st.mode.IsFast() || r.PacketLoss == 100 || (c.OutputPath != "" && ((c.MaxPacketLoss < 100 && r.PacketLoss > c.MaxPacketLoss) || (c.MaxLatency > 0 && r.Latency > c.MaxLatency)))
+}
 
-	// 2. 并发进行下载测试，按需进行上传测试
+func (st *SpeedTester) shouldUpload(r *Result) bool {
+	c := st.config
+	return st.mode.UploadEnabled() && !(c.OutputPath != "" && c.MinDownloadSpeed > 0 && r.DownloadSpeed < c.MinDownloadSpeed)
+}
+
+func (st *SpeedTester) measureDownload(ctx context.Context, proxy *CProxy, result *Result) {
 
 	var wg sync.WaitGroup
 
 	downloadSummary := newTransferSummary()
-	var uploadSummary *transferSummary
-	if st.mode.UploadEnabled() {
-		uploadSummary = newTransferSummary()
-	}
-
 	downloadChunkSize := st.config.DownloadSize / st.config.Concurrent
 	if downloadChunkSize > 0 {
 		downloadResults := make(chan *downloadResult, st.config.Concurrent)
@@ -1248,12 +1267,12 @@ func (st *SpeedTester) testProxyContext(ctx context.Context, name string, proxy 
 		close(downloadResults)
 
 		result.DownloadSize, result.DownloadTime, result.DownloadSpeed, result.DownloadError = applyTransferSummary(downloadSummary)
-
-		if st.config.OutputPath != "" && st.config.MinDownloadSpeed > 0 && result.DownloadSpeed < st.config.MinDownloadSpeed {
-			return result
-		}
 	}
+}
 
+func (st *SpeedTester) measureUpload(ctx context.Context, proxy *CProxy, result *Result) {
+	var wg sync.WaitGroup
+	uploadSummary := newTransferSummary()
 	if st.mode.UploadEnabled() && ctx.Err() == nil {
 		uploadChunkSize := st.config.UploadSize / st.config.Concurrent
 		if uploadChunkSize > 0 {
@@ -1282,8 +1301,6 @@ func (st *SpeedTester) testProxyContext(ctx context.Context, name string, proxy 
 			result.UploadSize, result.UploadTime, result.UploadSpeed, result.UploadError = applyTransferSummary(uploadSummary)
 		}
 	}
-
-	return result
 }
 
 type latencyResult struct {
